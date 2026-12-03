@@ -14,3 +14,6 @@ brogen = "brogen.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["brogen*"]
+
+[tool.setuptools.package-data]
+brogen = ["director/pieces/*.json"]
