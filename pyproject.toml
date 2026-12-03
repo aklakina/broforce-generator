@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brogen"
+version = "0.1.0"
+description = "Procedural campaign generator for Broforce"
+readme = "README.md"
+requires-python = ">=3.9"
+
+[project.scripts]
+brogen = "brogen.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["brogen*"]

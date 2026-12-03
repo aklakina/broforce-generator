@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+
+# Rider / .NET template leftovers (an empty C# project from before the tool became Python)
+bin/
+obj/
+.idea/
+/broforce_generator/
+*.slnx
+
+# rendered maps
+previews/
