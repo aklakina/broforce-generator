@@ -6,6 +6,8 @@ This is a model, not the game. It uses numbers read from the game's code where t
 ``assumed``. Where it has to guess it guesses on the dangerous side.
 
   * Collapse removes the block. A barrel, propane tank or boulder resting on it falls; nothing else does.
+    A collapse aimed at a barrel or tank itself drops it if there is room under it and otherwise sets
+    it off where it stands (assumed: the game "disturbs" such a block rather than deleting it).
   * A falling barrel or tank explodes where it lands; a boulder comes to rest there as an obstacle.
   * An explosion kills within BLAST blocks (walls do not shield), breaks the blocks next to it and
     sets off barrels and tanks within CHAIN blocks.
@@ -191,8 +193,15 @@ def run(world, actions):
         guard += 1
         t, _, kind, x, y, extra = heapq.heappop(queue)
         if kind == 'collapse':
-            if w.get(x, y) != EMPTY and (x, y) in w.fg:
-                out.note(t, 'the %s at (%d, %d) gives way' % (w.get(x, y), x, y))
+            here = w.get(x, y)
+            if here in LOOSE:  # a barrel or tank is not removed: it is shaken loose, or goes off where it stands
+                if w.free(x, y - 1):
+                    at(t, 'drop', x, y, here)
+                else:
+                    out.note(t, 'the %s at (%d, %d) is set off' % (here, x, y))
+                    at(t + 0.05, 'cook', x, y, here)
+            elif here != EMPTY and (x, y) in w.fg:
+                out.note(t, 'the %s at (%d, %d) gives way' % (here, x, y))
                 remove(t, x, y)
         elif kind == 'spawn':
             if w.free(x, y):

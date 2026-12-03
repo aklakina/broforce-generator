@@ -2,7 +2,7 @@
 import re
 
 from ..gen import themes
-from . import llm
+from . import language, llm
 
 SHAPES = {
     'ascent': 'an enclosed climb up through a mountain or tower to a summit',
@@ -51,7 +51,7 @@ def ask(client, levels, difficulty, pieces=(), brief='', effort=None):
         lines.append('The player asked for: ' + brief)
     lines.append('Answer with the JSON object only.')
     plan, _ = client.ask_json([{'role': 'user', 'content': '\n'.join(lines)}], schema(levels, names),
-                              temperature=0.9, effort=effort, max_tokens=4000)
+                              temperature=0.9, effort=effort or 'low', max_tokens=4000)
     return tidy(plan, levels, names)
 
 
@@ -59,8 +59,8 @@ def tidy(plan, levels, piece_names=()):
     """Make a plan safe to use: valid themes and shapes, no shape twice running, plain-text names."""
     if not isinstance(plan, dict) or not isinstance(plan.get('levels'), list):
         raise llm.LLMError('the plan has no list of levels')
-    out = {'name': None, 'story': str(plan.get('story', ''))[:300], 'levels': []}
-    name = ' '.join(str(plan.get('name', '')).split())
+    out = {'name': None, 'story': language.plain(plan.get('story', ''))[:300], 'levels': []}
+    name = language.plain(plan.get('name', ''))
     if NAME.match(name):
         out['name'] = name
     last = None
@@ -70,7 +70,7 @@ def tidy(plan, levels, piece_names=()):
         if shape is not None and shape == last:
             shape = sorted(s for s in SHAPES if s != last)[len(out['levels']) % 2]
         last = shape or last
-        title = ' '.join(str(item.get('title', '')).split())[:30]
+        title = language.plain(item.get('title', ''))[:30]
         out['levels'].append({
             'theme': item.get('theme') if item.get('theme') in themes.THEMES else None, 'shape': shape,
             'title': title if NAME.match(title) else None,

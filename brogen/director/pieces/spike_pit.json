@@ -20,18 +20,9 @@
   },
   "build": [
     {
-      "put": "dig",
+      "put": "pit",
       "cols": "span",
-      "rows": [
-        "floor-4",
-        "floor-1"
-      ]
-    },
-    {
-      "put": "doodad",
-      "what": "spikes",
-      "cols": "span",
-      "rows": "floor-4"
+      "depth": 4
     }
   ],
   "trigger": {

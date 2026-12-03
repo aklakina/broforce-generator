@@ -79,13 +79,21 @@ class Client:
         return message.get('content') or '', message.get('reasoning_content') or '', choice.get('finish_reason')
 
     def ask_json(self, messages, schema, **kw):
-        """A completion parsed as JSON. Returns (object, raw text). Raises LLMError if it is not JSON."""
-        text, _, finish = self.chat(messages, schema, **kw)
-        if not text.strip():
-            raise LLMError('the model gave no answer (finish reason: %s); it may have used all its tokens '
-                           'thinking - raise --max-tokens or lower --effort' % finish)
-        start, end = text.find('{'), text.rfind('}')
-        try:
-            return json.loads(text[start:end + 1]), text
-        except ValueError:
-            raise LLMError('the model\'s answer is not JSON (finish reason: %s): %s' % (finish, text[:200]))
+        """A completion parsed as JSON. Returns (object, raw text). Raises LLMError if it is not JSON.
+
+        The schema is enforced by the server where it can be. If that yields nothing usable (some
+        servers cannot combine a schema with a model that thinks first), the question is asked once
+        more without it; whatever comes back is checked by the caller anyway."""
+        problem = None
+        for constraint in (schema, None):
+            text, _, finish = self.chat(messages, constraint, **kw)
+            start, end = text.find('{'), text.rfind('}')
+            if start < 0 or end < start:
+                problem = ('the model gave no answer (finish reason: %s); it may have used all its tokens thinking'
+                           % finish) if not text.strip() else 'the model did not answer in JSON: %s' % text[:200]
+                continue
+            try:
+                return json.loads(text[start:end + 1]), text
+            except ValueError:
+                problem = 'the model did not answer in JSON (finish reason: %s): %s' % (finish, text[:200])
+        raise LLMError(problem)

@@ -12,6 +12,7 @@ from ..gen.lattice import CAVE, ROOM
 from . import interp, sim, survive
 
 KINDS = {'room': ROOM, 'cave': CAVE}
+REPEATS = {'trap': 2, 'layout': 3}  # how often one piece may appear in one level
 
 
 def _start(b, cell, entry):
@@ -26,6 +27,8 @@ def _start(b, cell, entry):
 def trap(spec):
     """A trap function for ``traps.INDOOR`` that builds ``spec``."""
     def place(b, lat, cell, d, prev=None, nxt=None):
+        if extras.PLACED.count(spec['name']) >= REPEATS['trap']:
+            return False
         entry = traps._entry_side(cell, prev) or b.rng.choice('LR')
         start = _start(b, cell, entry)
         if start is None:
@@ -52,6 +55,8 @@ def trap(spec):
 def layout(spec):
     """A layout function for ``furnish.LAYOUTS`` that builds ``spec``."""
     def place(b, cell):
+        if extras.PLACED.count(spec['name']) >= REPEATS['layout']:
+            return False
         entry = b.rng.choice('LR')
         start = _start(b, cell, entry) or _start(b, cell, 'R' if entry == 'L' else 'L')
         if start is None:

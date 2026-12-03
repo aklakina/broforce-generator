@@ -80,8 +80,15 @@ def moves(w, state, run=0):
     if run:
         if w.free(x + run, y):
             out.append(((x + run, y, G if held(w, x + run, y) else -1), [(x + run, y)], False))
-        else:
-            out.append(((x, y, G), [], False))  # stopped by something in the way
+            return out
+        for up in (1, 2):  # a runner hops onto anything up to two blocks high
+            if not w.free(x, y + up):
+                break
+            if w.free(x + run, y + up):
+                passed = [(x, y + k) for k in range(1, up + 1)] + [(x + run, y + up)]
+                out.append(((x + run, y + up, G if held(w, x + run, y + up) else -1), passed, False))
+                return out
+        out.append(((x, y, G), [], False))  # stopped by something in the way
         return out
     out.append(((x, y, G), [], False))
     for dx in (-1, 1):

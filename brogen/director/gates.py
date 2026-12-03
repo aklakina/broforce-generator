@@ -56,6 +56,19 @@ def test_room(width, height, kind, entry, far_open, theme='Jungle', seed=0):
     return b, cell, (near + 3 * step, y0)
 
 
+def labelled(world, cell, zone=None):
+    """A picture of the room with its rows named down the left side."""
+    rows = sim.picture(world, zone=zone).split('\n')
+    out = []
+    for i, row in enumerate(rows):
+        y = world.y1 - i
+        if cell.y0 - 6 <= y <= cell.y1 + 1:
+            name = ('ceiling' if y == cell.y1 + 1 else 'top' if y == cell.y1 else 'stand' if y == cell.y0 else
+                    'stand+%d' % (y - cell.y0) if y > cell.y0 else 'floor' if y == cell.y0 - 1 else 'floor-%d' % (cell.y0 - 1 - y))
+            out.append('%-8s %s' % (name, row))
+    return '\n'.join(out)
+
+
 class RoomResult:
     def __init__(self, label):
         self.label = label
@@ -64,6 +77,7 @@ class RoomResult:
         self.faults = []
         self.verdict = None
         self.picture = ''
+        self.empty = ''
 
 
 class Report:
@@ -83,9 +97,14 @@ class Report:
         lines += ['- ' + f for f in self.faults]
         lines += ['note: ' + n for n in self.notes]
         shown = next((r for r in self.rooms if r.faults and r.picture), None) or next((r for r in self.rooms if r.picture), None)
-        if shown is not None:
+        if shown is None and self.rooms:
+            shown = self.rooms[0]
+            lines += ['', 'Nothing was built. This is test room "%s", empty (# solid, . open); the players walk in along '
+                      'row "stand" from the %s:' % (shown.label, 'left' if ' L ' in ' %s ' % shown.label else 'right'),
+                      shown.empty]
+        elif shown is not None:
             lines += ['', 'Test room "%s" with the piece built in (# solid, . open, t trigger, = planks, B barrel,'
-                      % shown.label, 'P propane, C crate, o boulder, ^ spikes, S saw, m mine, H ladder; the players enter '
+                      % shown.label, 'P propane, C crate, ^ spikes, S saw, m mine, H ladder; the players enter '
                       'from the %s):' % ('left' if ' L ' in ' %s ' % shown.label else 'right'), shown.picture]
             if shown.verdict is not None and shown.verdict.log:
                 lines += ['', 'What happens after the trigger (seconds: event):']
@@ -137,6 +156,8 @@ def judge(spec, others=(), difficulty=3.0, seed=0):
         b, cell, start = test_room(width, height, kind, entry, far_open, seed='%s/%d' % (seed, n))
         direction = 1 if entry == 'L' else -1
         box = (cell.x0, cell.y0, cell.x1, cell.y1)
+        if n == 0:
+            res.empty = labelled(sim.World.window(b, cell), cell)
         try:
             p = interp.plan(spec, b, cell, d, entry, None, random.Random('plan/%s/%d' % (seed, n)), guard=False)
         except interp.NoFit as e:
@@ -147,10 +168,10 @@ def judge(spec, others=(), difficulty=3.0, seed=0):
         res.fit = True
         before = survive.flood(sim.World.window(b, cell), [start])
         world = sim.World.window(b, cell, p)
-        res.picture = sim.picture(world, zone=p.zone)
+        res.picture = labelled(world, cell, p.zone)
         if not trap:
             interp.apply(b, cell, p)
-            res.picture = sim.picture(sim.World.window(b, cell))
+            res.picture = labelled(sim.World.window(b, cell), cell)
             res.faults += _layout_faults(b, cell, start, far_open, p, before)
             continue
         built = survive.flood(world, [start])
@@ -175,9 +196,13 @@ def judge(spec, others=(), difficulty=3.0, seed=0):
     if hard:
         report.faults += hard
     elif len(fitted) < 2:
-        why = sorted({r.reason for r in report.rooms if not r.fit and r.reason})
-        report.faults.append('it fits only %d of %d test rooms (%s); make it less demanding'
-                             % (len(fitted), len(ROOMS), '; '.join(why[:3])))
+        why = {}
+        for r in report.rooms:
+            if not r.fit and r.reason:
+                why[r.reason] = why.get(r.reason, 0) + 1
+        report.faults.append('it fits only %d of the %d test rooms (they are 9-16 wide and 5-8 high). Why not: %s'
+                             % (len(fitted), len(ROOMS), '; '.join('%s [%d rooms]' % kv for kv in
+                                                                    sorted(why.items(), key=lambda kv: -kv[1])[:3])))
     for fault in sorted({f for r in fitted for f in r.faults}):
         bad = [r.label for r in fitted if fault in r.faults]
         report.faults.append('%s  [in %d of %d rooms, e.g. %s]' % (fault, len(bad), len(fitted), bad[0]))

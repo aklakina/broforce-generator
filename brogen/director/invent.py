@@ -31,7 +31,7 @@ def _strip(piece):
 
 def opening(kind, known, examples, brief=''):
     """The first two messages of a conversation that asks for one new piece."""
-    shown = [p for p in examples if p['kind'] == kind][:3]
+    shown = [p for p in examples if p['kind'] == kind]
     listed = '\n'.join('- %s: %s' % (p['name'], p['idea']) for p in known if p['kind'] == kind) or '- (none yet)'
     user = ['THE LANGUAGE', language.reference(kind), '',
             'COMPLETE EXAMPLES'] + [json.dumps(_strip(p)) for p in shown] + [
@@ -43,7 +43,7 @@ def opening(kind, known, examples, brief=''):
     return [{'role': 'system', 'content': WORLD}, {'role': 'user', 'content': '\n'.join(user)}]
 
 
-def invent(client, kind, known, examples=None, brief='', rounds=4, effort=None, temperature=0.9, say=None):
+def invent(client, kind, known, examples=None, brief='', rounds=4, effort='low', temperature=0.9, say=None):
     """Ask for one new piece of ``kind``. Returns (spec, report, rounds used) or (None, last report, rounds).
 
     ``known`` are the pieces it must differ from. ``say`` is called with progress lines."""
@@ -54,7 +54,7 @@ def invent(client, kind, known, examples=None, brief='', rounds=4, effort=None, 
     report = None
     for n in range(1, rounds + 1):
         try:
-            spec, raw = client.ask_json(messages, schema, temperature=temperature, effort=effort)
+            spec, raw = client.ask_json(messages, schema, temperature=temperature, effort=effort or 'low')
         except llm.LLMError as e:
             say('  round %d: %s' % (n, e))
             if 'no model loaded' in str(e) or 'cannot reach' in str(e):

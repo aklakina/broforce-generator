@@ -45,7 +45,7 @@ class LanguageTest(unittest.TestCase):
         cases = [
             (lambda s: s.update(name='Bad Name'), 'name'),
             (lambda s: s['build'][0].update(cols='column 4'), 'build[0].cols'),
-            (lambda s: s['build'][0].update(rows='stand+12'), 'build[0].rows'),
+            (lambda s: s['build'][0].update(depth=9), 'build[0].depth'),
             (lambda s: s['actions'][0].update(delay=99), 'actions[0].delay'),
             (lambda s: s['actions'][0].update(do='teleport'), 'actions[0]'),
             (lambda s: s.update(extra=1), ''),
@@ -112,12 +112,17 @@ class InterpTest(unittest.TestCase):
         with self.assertRaises(interp.NoFit) as c:  # needs a higher room
             interp.plan(language.validate(example('barrel_shelf')), b, cell, 3.0, 'L', None, random.Random(3))
         self.assertFalse(c.exception.fault)
-        backwards = example('spike_pit')
-        backwards['trigger'] = {'cols': ['span.end', 'span.start']}
         b, cell, start = gates.test_room(12, 6, ROOM, 'L', True)
+        backwards = example('spike_pit')
+        backwards['trigger'] = {'cols': ['span.end', 'span.start']}  # far end first: read as the same stretch
+        p = interp.plan(language.validate(backwards), b, cell, 3.0, 'L', None, random.Random(3), guard=False)
+        self.assertEqual((p.zone[0], p.zone[2]), tuple(sorted(p.frame.span)))
+        buried = example('barrel_shelf')
+        buried['build'][0]['rows'] = 'floor-1'
         with self.assertRaises(interp.NoFit) as c:  # a contradiction, wherever it is built
-            interp.plan(language.validate(backwards), b, cell, 3.0, 'L', None, random.Random(3), guard=False)
+            interp.plan(language.validate(buried), b, cell, 3.0, 'L', None, random.Random(3), guard=False)
         self.assertTrue(c.exception.fault)
+        self.assertIn('below the room', c.exception.reason)
 
 
 class SimTest(unittest.TestCase):
@@ -391,6 +396,16 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(len(second['messages']), 4)
         self.assertIn('nothing there burns', second['messages'][-1]['content'])
         self.assertTrue(any('refused' in line for line in lines))
+
+    def test_an_empty_answer_is_asked_again_without_the_schema(self):
+        Scripted.replies = ['', {'ok': True}]
+        got, raw = llm.Client(self.url).ask_json([{'role': 'user', 'content': 'hello'}], {'type': 'object'})
+        self.assertEqual(got, {'ok': True})
+        self.assertIn('response_format', Scripted.requests[0])
+        self.assertNotIn('response_format', Scripted.requests[1])
+        Scripted.replies = ['no json here', 'still none']
+        with self.assertRaises(llm.LLMError):
+            llm.Client(self.url).ask_json([{'role': 'user', 'content': 'hello'}], {'type': 'object'})
 
     def test_a_server_without_a_model_says_what_to_do(self):
         Scripted.models = []

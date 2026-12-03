@@ -39,7 +39,6 @@ BLOCKS = {
     'propane': 'propane tank; solid, explodes about a second after it is shot or burnt',
 }
 DOODADS = {
-    'spikes': 'kill only what FALLS onto them from two or more rows up; put them at the bottom of a pit',
     'saw': 'spinning blade three blocks wide and high; kills on touch, rolls away when shot from the '
            'side; must be on row stand+1 over solid floor',
     'mine': 'buried in the floor on row stand; goes off under whoever walks over it, can be jumped',
@@ -55,7 +54,18 @@ ACTIONS = {
     'spawn_enemies': 'bring in enemies at one cell: soldiers, bombers or dogs, by parachute or on foot',
 }
 
-LIMITS = {'build': 10, 'actions': 8, 'part_cells': 48, 'explosions': 6, 'enemies': 6, 'delay': 12.0, 'stagger': 1.0}
+LIMITS = {'build': 8, 'actions': 6, 'part_cells': 48, 'explosions': 6, 'enemies': 6, 'delay': 12.0, 'stagger': 1.0,
+          'ambushes': 2}
+PIT = (2, 5)  # shallowest and deepest pit, in blocks
+
+
+_PLAIN = {0x2010: '-', 0x2011: '-', 0x2012: '-', 0x2013: '-', 0x2014: '-', 0x2018: "'", 0x2019: "'", 0x201c: '"',
+          0x201d: '"', 0x00a0: ' ', 0x202f: ' ', 0x2009: ' ', 0x2026: '...'}
+
+
+def plain(text):
+    """Model text as plain ASCII on one line: the game's font and a Windows console both want it."""
+    return ' '.join(str(text).translate(_PLAIN).encode('ascii', 'ignore').decode('ascii').split())
 
 
 class SpecError(ValueError):
@@ -112,7 +122,7 @@ def validate(spec):
     _need(spec['kind'] in KINDS, 'kind', 'one of %s' % ', '.join(KINDS))
     _need(isinstance(spec['idea'], str) and 10 <= len(spec['idea']) <= 400, 'idea', 'one or two sentences')
     trap = spec['kind'] == 'trap'
-    out = {'name': spec['name'], 'kind': spec['kind'], 'idea': spec['idea'].strip()}
+    out = {'name': spec['name'], 'kind': spec['kind'], 'idea': plain(spec['idea'])}
 
     needs = spec.get('needs', {})
     _keys(needs, 'needs', (), ('where', 'min_width', 'min_height', 'min_difficulty', 'far_wall'))
@@ -144,10 +154,14 @@ def validate(spec):
     out['build'] = []
     for i, part in enumerate(build):
         at = 'build[%d]' % i
-        _need(isinstance(part, dict) and part.get('put') in ('block', 'doodad', 'dig'), at, '"put" must be block, doodad or dig')
-        if part['put'] == 'dig':
-            _need(trap, at, 'only a trap may dig')
-            _keys(part, at, ('put', 'cols', 'rows'))
+        _need(isinstance(part, dict) and part.get('put') in ('block', 'doodad', 'pit'), at, '"put" must be block, doodad or pit')
+        if part['put'] == 'pit':
+            _need(trap, at, 'only a trap may dig a pit')
+            _keys(part, at, ('put', 'cols', 'depth'))
+            _number(part['depth'], at + '.depth', PIT[0], PIT[1])
+            _cols(part['cols'], at + '.cols', has_span)
+            out['build'].append(dict(part))
+            continue
         elif part['put'] == 'block':
             _keys(part, at, ('put', 'what', 'cols', 'rows'), ('every',))
             _need(part['what'] in BLOCKS, at + '.what', 'one of %s' % ', '.join(BLOCKS))
@@ -197,7 +211,10 @@ def validate(spec):
         _number(action.get('delay', 0.0), at + '.delay', 0.0, LIMITS['delay'])
         _number(action.get('stagger', 0.0), at + '.stagger', 0.0, LIMITS['stagger'])
         _need(action.get('order', 'travel') in ORDERS, at + '.order', 'one of %s' % ', '.join(ORDERS))
-        out['actions'].append(dict(action))
+        if action not in out['actions']:  # the same action twice changes nothing
+            out['actions'].append(dict(action))
+    _need(sum(1 for a in out['actions'] if a['do'] == 'spawn_enemies') <= LIMITS['ambushes'], 'actions',
+          'at most %d spawn_enemies actions' % LIMITS['ambushes'])
     _need(spec.get('tell', 'none') in TELLS, 'tell', 'one of %s' % ', '.join(TELLS))
     out['tell'] = spec.get('tell', 'none')
     return out
@@ -234,24 +251,27 @@ def schema(kind):
             'put': {'const': 'doodad'}, 'what': {'enum': list(DOODADS)}, 'cols': cols, 'rows': rows},
             'required': ['put', 'what', 'cols', 'rows']})
         parts.append({'type': 'object', 'additionalProperties': False, 'properties': {
-            'put': {'const': 'dig'}, 'cols': cols, 'rows': rows}, 'required': ['put', 'cols', 'rows']})
+            'put': {'const': 'pit'}, 'cols': cols, 'depth': {'type': 'integer', 'minimum': PIT[0], 'maximum': PIT[1]}},
+            'required': ['put', 'cols', 'depth']})
     props = {'name': {'type': 'string', 'pattern': '^[a-z][a-z0-9_]{2,31}$'}, 'kind': {'const': kind},
              'idea': {'type': 'string', 'minLength': 10, 'maxLength': 400}, 'needs': needs, 'span': span,
              'build': {'type': 'array', 'items': {'anyOf': parts}, 'minItems': 0 if kind == 'trap' else 1,
                        'maxItems': LIMITS['build']}}
     required = ['name', 'kind', 'idea', 'needs', 'span', 'build']
     if kind == 'trap':
-        timing = {'delay': {'type': 'number', 'minimum': 0, 'maximum': LIMITS['delay']},
-                  'stagger': {'type': 'number', 'minimum': 0, 'maximum': LIMITS['stagger']},
-                  'order': {'enum': list(ORDERS)}}
-        cells = dict(timing, cols=cols, rows=rows)
+        # property order matters: the server's grammar makes the model write them in this order, and it
+        # must be able to say what the action is before anything else
+        def action(first, required):
+            props_ = dict(first)
+            props_.update(cols=cols, rows=rows, delay={'type': 'number', 'minimum': 0, 'maximum': LIMITS['delay']},
+                          stagger={'type': 'number', 'minimum': 0, 'maximum': LIMITS['stagger']},
+                          order={'enum': list(ORDERS)})
+            return {'type': 'object', 'additionalProperties': False, 'properties': props_,
+                    'required': required + ['cols', 'rows', 'delay']}
+
         actions = [
-            {'type': 'object', 'additionalProperties': False,
-             'properties': dict(cells, do={'enum': ['collapse', 'explode', 'burn']}),
-             'required': ['do', 'cols', 'rows', 'delay']},
-            {'type': 'object', 'additionalProperties': False,
-             'properties': dict(cells, do={'const': 'spawn_block'}, what={'enum': list(SPAWNABLE)}),
-             'required': ['do', 'what', 'cols', 'rows', 'delay']},
+            action({'do': {'enum': ['collapse', 'explode', 'burn']}}, ['do']),
+            action({'do': {'const': 'spawn_block'}, 'what': {'enum': list(SPAWNABLE)}}, ['do', 'what']),
             {'type': 'object', 'additionalProperties': False, 'properties': {
                 'do': {'const': 'spawn_enemies'}, 'cols': {'type': 'string', 'pattern': COL_PATTERN},
                 'rows': {'type': 'string', 'pattern': ROW_PATTERN},
@@ -294,7 +314,9 @@ def reference(kind):
               '  and propane replace the floor block itself.']
     if kind == 'trap':
         lines += ['  doodad %-8s %s' % (name, text) for name, text in DOODADS.items()]
-        lines += ['  dig              hollow out cells below the room: rows "floor" down to "floor-5" only.',
+        lines += ['  pit              {"put": "pit", "cols": ..., "depth": 2-5} digs a spiked pit under the floor. The floor',
+                  '                   over it stays as a lid until an action collapses it (row "floor"). Spikes kill',
+                  '                   only what falls onto them, so the lid has to give way under the players.',
                   '',
                   '"trigger": {"cols": ...} is the stretch of floor that sets the trap off when a player enters it',
                   '  (two columns wide or more; it reaches three rows up from the floor).',
@@ -303,6 +325,18 @@ def reference(kind):
                   '  against, outward (from the middle), inward.']
         lines += ['  %-13s %s' % (name, text) for name, text in ACTIONS.items()]
         lines += ['"tell": "planks" lays planks over the trigger floor as a warning; "none" leaves it bare.',
+                  '',
+                  'The room, with its row names (players walk in along row "stand"):',
+                  '  ceiling  ##############   solid',
+                  '  top      #............#   highest open row',
+                  '  stand+2  #............#',
+                  '  stand+1  .............. <- doorways are three rows high',
+                  '  stand    .............. <- feet',
+                  '  floor    ##############   solid; blocks placed here REPLACE the floor',
+                  '  floor-1  ##############   solid ground; only a pit goes down here',
+                  'Blocks and doodads go on rows stand..top (and row floor for platform, crate, barrel, propane).',
+                  'Timing: a bro covers 7 columns a second. An explosion 0.3 s after the trigger cannot be escaped;',
+                  'one after 1 s can be outrun by anyone who keeps moving; falling barrels need about 0.4 s to land.',
                   '',
                   'A trap is kept only if: it does something to a player who just walks in; a player who knows',
                   'it is there can get through alive; the room can still be crossed after it has gone off; and it',

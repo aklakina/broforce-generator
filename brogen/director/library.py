@@ -99,11 +99,32 @@ def _height(rows):
     return 'roof' if anchor == 'ceiling' else 'high'
 
 
+def _where(cols):
+    """Where along the room a part sits and whether it is a point or a run."""
+    if cols == 'span':
+        return 'span run'
+    refs = cols if isinstance(cols, list) else [cols]
+    names = []
+    for ref in refs:
+        m = language.COL.match(ref)
+        base = 'span' if m.group(2) else 'room.%s' % ('part' if m.group(3).endswith('%') else m.group(3))
+        names.append(base + (' off' if m.group(4) and m.group(2) else ''))
+    return '%s %s' % ('>'.join(sorted(set(names))), 'run' if len(refs) == 2 and refs[0] != refs[1] else 'point')
+
+
 def signature(spec):
-    """What a piece is made of and what it does, with the numbers taken out."""
+    """What a piece is made of and what it does, with the numbers taken out. A layout is nothing
+    but its shape, so for layouts where each part sits and how tall it is count as well."""
     out = {'kind:' + spec['kind']}
+    shape = spec['kind'] == 'layout'
     for part in spec.get('build', ()):
-        out.add('build:%s:%s:%s' % (part['put'], part.get('what', ''), _height(part['rows'])))
+        feature = 'build:%s:%s:%s' % (part['put'], part.get('what', ''), _height(part['rows']) if 'rows' in part else 'under')
+        if shape:
+            rows = part['rows']
+            feature += ':%s:%s' % (_where(part['cols']), 'tall' if isinstance(rows, list) and rows[0] != rows[1] else 'flat')
+        out.add(feature)
+    if shape:
+        out.add('parts:%d' % len(spec.get('build', ())))
     for action in spec.get('actions', ()):
         delay = action.get('delay', 0.0)
         pace = 'at once' if delay < 0.3 else 'soon' if delay < 1.5 else 'late'

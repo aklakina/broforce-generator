@@ -67,7 +67,7 @@ class Frame:
         else:
             a = b = self.col(value)
         if (b - a) * self.dir < 0:
-            raise NoFit('column range %r runs backwards: the first column must be reached first' % (value,), True)
+            a, b = b, a  # given far end first: taken as the same stretch
         return list(range(a, b + self.dir, self.dir))[::max(1, int(every))]
 
     def rows(self, value):
@@ -135,10 +135,8 @@ def _spans(spec, cell, frame, rng):
 
 def _dig_ok(b, lat, cell, x, y):
     floor = cell.y0 - 1
-    if not cell.x0 < x < cell.x1 or y > floor or floor - y > MAX_DIG:
-        raise NoFit('dig reaches outside the ground under the room (rows floor to floor-%d, not against a wall)' % MAX_DIG, True)
     if (x, floor) in b.taken or x in cell.shafts or x in cell.reserved:
-        raise NoFit('the floor there is spoken for')
+        raise NoFit('a pit cannot go under a doorway or a ladder')
     if lat is not None:
         below = lat.get(cell.i, cell.j - 1)
         if below is None or below.kind != EARTH or floor - y > below.height - 1:
@@ -148,26 +146,49 @@ def _dig_ok(b, lat, cell, x, y):
         raise NoFit('no untouched ground deep enough under this room')
 
 
+def _row_name(cell, y):
+    if y < cell.y0:
+        return '"floor%s"' % ('-%d' % (cell.y0 - 1 - y) if y < cell.y0 - 1 else '')
+    return '"stand+%d"' % (y - cell.y0) if y <= cell.y1 else '"ceiling"'
+
+
+def _pit(b, lat, cell, frame, plan, part, at):
+    floor = cell.y0 - 1
+    depth = int(part['depth'])
+    cols = [x for x in frame.cols(part['cols']) if cell.x0 < x < cell.x1]
+    if not cols:
+        raise NoFit('%s: the pit lies outside the room or against its wall; give "cols" as "span" or a pair such as '
+                    '["span.start", "span.end"]' % at, True)
+    for x in cols:
+        for y in range(floor - depth, floor):
+            _dig_ok(b, lat, cell, x, y)
+            plan.digs.append((x, y))
+            plan.overlay[(x, y)] = EMPTY
+        plan.doodads.append((x, floor - depth, 'Trap', 0, ((0, 0),)))
+
+
 def _build(b, lat, cell, frame, plan, part, i):
     at = 'build[%d]' % i
+    if part['put'] == 'pit':
+        return _pit(b, lat, cell, frame, plan, part, at)
     cols = frame.cols(part['cols'], part.get('every', 1))
     rows = frame.rows(part['rows'])
     cells = [(x, y) for x in cols for y in rows]
     if len(cells) > language.LIMITS['part_cells']:
         raise NoFit('%s covers %d cells; at most %d' % (at, len(cells), language.LIMITS['part_cells']), True)
     floor = cell.y0 - 1
-    if part['put'] == 'dig':
-        for x, y in cells:
-            _dig_ok(b, lat, cell, x, y)
-            plan.digs.append((x, y))
-            plan.overlay[(x, y)] = EMPTY
-        return
     what = part['what']
     if part['put'] == 'block':
         terrain = _terrain(b, cell, what)
+        low, high = min(rows), max(rows)
+        if low < floor or high > cell.y1:
+            raise NoFit('%s puts %s on row %s, which is %s the room: blocks go on rows "stand" to "top" (or "floor" to '
+                        'replace the floor); use a pit to go below' % (at, what, _row_name(cell, low if low < floor else high),
+                                                                       'below' if low < floor else 'above'), True)
+        cells = [(x, y) for x, y in cells if cell.x0 <= x <= cell.x1]  # what sticks out through a wall is dropped
+        if not cells:
+            raise NoFit('%s lies wholly outside the room' % at, True)
         for x, y in cells:
-            if not (cell.x0 <= x <= cell.x1 and floor <= y <= cell.y1):
-                raise NoFit('%s puts a block outside the room' % at, True)
             if (x, y) in b.taken or x in cell.shafts:
                 raise NoFit('%s: cell already in use' % at)
             if y == floor:
@@ -184,15 +205,11 @@ def _build(b, lat, cell, frame, plan, part, i):
             plan.overlay[(x, y)] = terrain
         return
     for x, y in cells:
-        if not (cell.x0 <= x <= cell.x1 and floor - MAX_DIG <= y <= cell.y1):
-            raise NoFit('%s puts %s outside the room' % (at, what), True)
+        if not (cell.x0 <= x <= cell.x1 and cell.y0 <= y <= cell.y1):
+            raise NoFit('%s puts a %s outside the room' % (at, what), True)
         if plan.at(b, x, y) != EMPTY or (x, y) in b.taken or x in cell.shafts:
-            raise NoFit('%s: no free cell for %s' % (at, what))
-        if what == 'spikes':
-            if not plan.solid(b, x, y - 1):
-                raise NoFit('%s: spikes need a solid block under them' % at, True)
-            plan.doodads.append((x, y, 'Trap', 0, ((0, 0),)))
-        elif what == 'mine':
+            raise NoFit('%s: no free cell for the %s' % (at, what))
+        if what == 'mine':
             if y != cell.y0:
                 raise NoFit('%s: a mine goes on row "stand"' % at, True)
             if not plan.solid(b, x, floor) or x in cell.reserved or plan.at(b, x, y + 1) != EMPTY:
@@ -222,11 +239,12 @@ def _zone(b, cell, frame, plan, trigger):
         if not cell.x0 <= extra <= cell.x1:
             raise NoFit('no room for a trigger two columns wide')
         cols = sorted(cols + [extra])
-    floor = cell.y0 - 1
-    first = cols[0] if frame.dir > 0 else cols[-1]
-    if not plan.solid(b, first, floor) or any(plan.at(b, first, cell.y0 + h) != EMPTY for h in range(min(3, cell.height))):
-        raise NoFit('the players cannot walk into the trigger: its first column has no floor or no headroom')
-    plan.zone = (cols[0], cell.y0, cols[-1], min(cell.y1, cell.y0 + 2))
+    top = min(cell.y1, cell.y0 + 2)
+    # somewhere in the zone a player must be able to stand: on the floor, or on top of what was built
+    if not any(plan.at(b, x, y) == EMPTY and plan.solid(b, x, y - 1) for x in cols for y in range(cell.y0, top + 1)):
+        raise NoFit('nobody can stand anywhere in the trigger: it is filled with what you built, or has no floor. '
+                    'Put the trigger on open floor (it reaches three rows up from "stand")', True)
+    plan.zone = (cols[0], cell.y0, cols[-1], top)
     return cols
 
 
