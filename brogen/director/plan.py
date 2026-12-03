@@ -2,7 +2,7 @@
 import re
 
 from ..gen import themes
-from . import language, llm
+from . import language, library, llm
 
 SHAPES = {
     'ascent': 'an enclosed climb up through a mountain or tower to a summit',
@@ -36,14 +36,17 @@ def schema(levels, piece_names):
 def ask(client, levels, difficulty, pieces=(), brief='', effort=None):
     """Ask the model for a campaign plan. Returns {'name', 'story', 'levels': [...]}, cleaned up."""
     names = [p['name'] for p in pieces]
-    lines = ['Plan a campaign of %d levels for a 2D run-and-gun platformer. Difficulty starts at %g of 5 and rises.'
-             % (levels, difficulty), '', 'THEMES']
+    lines = ['Plan a campaign of %d levels for a 2D run-and-gun platformer. Difficulty starts at %g of %g and rises.'
+             % (levels, difficulty, themes.MAX_DIFFICULTY), '', 'THEMES']
     lines += ['- %s: %s' % kv for kv in sorted(THEMES.items())]
     lines += ['', 'LEVEL SHAPES']
     lines += ['- %s: %s' % kv for kv in sorted(SHAPES.items())]
     if pieces:
-        lines += ['', 'PIECES you may feature (rooms and traps from the library; up to three per level)']
-        lines += ['- %s (%s): %s' % (p['name'], p['kind'], p['idea']) for p in pieces]
+        lines += ['', 'PIECES you may feature (rooms and traps from the library; up to three per level). Easy pieces '
+                  'go into any level, hard ones only from difficulty %g, deadly ones only from %g.'
+                  % (library.FLOOR[2], library.FLOOR[3])]
+        lines += ['- %s (%s, %s): %s' % (p['name'], library.DIFFICULTIES[library.difficulty(p)], p['kind'], p['idea'])
+                  for p in pieces]
     lines += ['', 'Give the campaign a short name in the style of an action film ("Operation ..."), a one or two '
               'sentence story, and for every level a title, a theme and a shape. Vary the shapes: never the same '
               'shape twice running. Let the themes tell the story in order.']

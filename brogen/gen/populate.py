@@ -17,10 +17,16 @@ SPECIAL_CRATES = [(3, 2.0), (1, 1.5), (2, 1.5), (6, 1.5), (4, 0.7)]  # airstrike
 def roster(pal, d, table=None, extras=True):
     """Weighted enemy choices [((type, variation), weight)] for difficulty ``d``."""
     out = []
+    # past the original top the rank and file thin out, so the tougher types make up more of every squad
+    # (from the level's own difficulty: the pushes callers add for deep or guarded spots, and a mutator's
+    # tier, must not start it early)
+    thin = 1.0 - 0.65 * themes.beyond(pal.difficulty)
     d += pal.tier
     for var, w, start in (table or themes.MOOKS):
         if d >= start or var in pal.unlocked:
             ramp = min(1.0, 0.4 + max(0.0, d - start) * 0.6)
+            if start < 1.5 and var not in pal.mook_bias:
+                ramp *= thin
             out.append((('Mook', var), w * ramp * pal.mook_bias.get(var, 1.0)))
     if extras:
         out += [((t, v), w) for t, v, w, start in pal.extra_enemies if d >= start]

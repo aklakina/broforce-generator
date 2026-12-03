@@ -10,6 +10,13 @@ side, with and without a way out at the far end) and judged there:
               by knowing it is there
   new         it is not a near copy of a piece already in the library
 
+A trap is judged for one of three difficulties (``tier``, see ``library.DIFFICULTIES``):
+
+  1 easy      fair, and beaten on reflexes alone in every room: whoever walks in blind can still get away
+  2 hard      fair, but not beaten on reflexes alone everywhere: only reading the warning always works
+  3 deadly    no reflex or survival requirement at all; it must kill whoever walks in, and reflexes
+              alone must not be enough everywhere
+
 ``judge`` returns a Report; ``Report.text()`` is what the model is shown when it has to try again.
 """
 import random
@@ -20,9 +27,15 @@ from ..gen.builder import Builder, Room
 from ..gen.lattice import CAVE, ROOM
 from . import interp, language, sim, survive
 
-# (width, height, kind, entered from, far end open)
+# (width, height, kind, entered from, far end open). The first eight are the sizes most rooms in real
+# levels have (9-14 wide, 6-8 high); the rest are the widest real rooms and beyond, and the heights a
+# piece may ask for that real levels rarely build, so a piece is not tuned to small rooms only.
 ROOMS = [(12, 6, ROOM, 'L', True), (16, 8, ROOM, 'R', True), (9, 5, ROOM, 'L', True), (14, 7, CAVE, 'L', True),
-         (10, 5, CAVE, 'R', True), (13, 6, ROOM, 'L', False), (15, 7, ROOM, 'R', False), (12, 6, CAVE, 'R', False)]
+         (10, 5, CAVE, 'R', True), (13, 6, ROOM, 'L', False), (15, 7, ROOM, 'R', False), (12, 6, CAVE, 'R', False),
+         (18, 8, ROOM, 'L', True), (20, 9, ROOM, 'R', True), (22, 8, ROOM, 'L', False), (24, 10, ROOM, 'R', True),
+         (18, 9, CAVE, 'R', True), (21, 8, CAVE, 'L', True), (17, 10, CAVE, 'L', False), (24, 9, CAVE, 'R', False)]
+WIDTHS = (min(r[0] for r in ROOMS), max(r[0] for r in ROOMS))
+HEIGHTS = (min(r[1] for r in ROOMS), max(r[1] for r in ROOMS))
 PAD, DEPTH, HALL = 9, 12, 3
 
 
@@ -139,8 +152,10 @@ def _layout_faults(b, cell, start, far_open, p, before):
     return faults
 
 
-def judge(spec, others=(), difficulty=3.0, seed=0):
-    """Run a description through every gate. ``others`` are library pieces to compare it with."""
+def judge(spec, others=(), difficulty=3.0, seed=0, tier=2):
+    """Run a description through every gate. ``others`` are library pieces to compare it with,
+    ``difficulty`` the level difficulty it is built at and ``tier`` the piece difficulty (1-3) it must meet."""
+    from . import library
     report = Report(spec)
     try:
         spec = language.validate(spec)
@@ -149,7 +164,7 @@ def judge(spec, others=(), difficulty=3.0, seed=0):
         return report
     report.spec = spec
     trap = spec['kind'] == 'trap'
-    d = max(difficulty, spec['needs']['min_difficulty'])
+    d = max(difficulty, spec['needs']['min_difficulty'], library.FLOOR[tier])
     for n, (width, height, kind, entry, far_open) in enumerate(ROOMS):
         res = RoomResult(_label(width, height, kind, entry, far_open))
         report.rooms.append(res)
@@ -179,11 +194,16 @@ def judge(spec, others=(), difficulty=3.0, seed=0):
             res.faults.append('what it builds blocks the room before the trap has even gone off')
             continue
         v = res.verdict = survive.check(world, p.zone, p.actions, start, direction, box)
-        if not v.aware:
+        if tier >= 3:
+            pass  # deadly: nobody has to live through it
+        elif not v.aware:
             res.faults.append('nobody can live through it, even knowing it is there: give more time (a bro runs '
                               'about 7 columns a second and a blast reaches 3.5), or leave somewhere to stand clear'
                               if v.wiped or not v.cut else
                               'a player who lives through it is shut in: no way on to the %s' % ', '.join(v.cut))
+        elif tier == 1 and not v.blind:
+            res.faults.append('it cannot be beaten on reflexes: an easy trap must let a player who walks in blind get '
+                              'away once it goes off (about two columns of running later); give more time or more room')
         elif not v.fair(p.visible):
             res.faults.append('it cannot be beaten on reflexes and nothing visible gives it away: add "tell": "planks", '
                               'build something the players can see, or give more time')
@@ -200,9 +220,9 @@ def judge(spec, others=(), difficulty=3.0, seed=0):
         for r in report.rooms:
             if not r.fit and r.reason:
                 why[r.reason] = why.get(r.reason, 0) + 1
-        report.faults.append('it fits only %d of the %d test rooms (they are 9-16 wide and 5-8 high). Why not: %s'
-                             % (len(fitted), len(ROOMS), '; '.join('%s [%d rooms]' % kv for kv in
-                                                                    sorted(why.items(), key=lambda kv: -kv[1])[:3])))
+        reasons = '; '.join('%s [%d rooms]' % kv for kv in sorted(why.items(), key=lambda kv: -kv[1])[:3])
+        report.faults.append('it fits only %d of the %d test rooms (they are %d-%d wide and %d-%d high). Why not: %s'
+                             % (len(fitted), len(ROOMS), WIDTHS[0], WIDTHS[1], HEIGHTS[0], HEIGHTS[1], reasons))
     for fault in sorted({f for r in fitted for f in r.faults}):
         bad = [r.label for r in fitted if fault in r.faults]
         report.faults.append('%s  [in %d of %d rooms, e.g. %s]' % (fault, len(bad), len(fitted), bad[0]))
@@ -218,12 +238,20 @@ def judge(spec, others=(), difficulty=3.0, seed=0):
                         'stops': sum(1 for v in verdicts if v.naive == 'stopped'),
                         'avoidable': sum(1 for v in verdicts if v.avoidable),
                         'enemies': max([v.enemies for v in verdicts] or [0])}
+        if tier >= 2 and verdicts and all(v.blind for v in verdicts):
+            report.faults.append('it is beaten on reflexes alone in every room, which makes it an easy trap: a %s one '
+                                 'must catch out a player who only reacts once it goes off (less time, or danger '
+                                 'from where they will run)%s' % (library.DIFFICULTIES[tier],
+                                 '' if tier >= 3 else ', while one who reads the warning still gets through'))
+        killed = sum(1 for v in verdicts if v.naive == 'killed')
+        if tier >= 3 and verdicts and killed < 0.5 * len(verdicts):
+            report.faults.append('a deadly trap must kill a player who simply walks in; it does in only %d of %d rooms'
+                                 % (killed, len(verdicts)))
         if verdicts and all(v.avoidable for v in verdicts):
             report.notes.append('the trigger can be jumped or walked around in every room')
     elif fitted:
         report.grade = {'rooms': len(fitted)}
     if report.ok:
-        from . import library
         twin = library.nearest(spec, others)
         if twin is not None and twin[1] >= library.TOO_CLOSE:
             report.faults.append('too close to "%s", which is already in the library (%.0f%% alike): change what it '

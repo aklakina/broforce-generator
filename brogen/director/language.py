@@ -287,8 +287,23 @@ def schema(kind):
     return {'type': 'object', 'additionalProperties': False, 'properties': props, 'required': required}
 
 
-def reference(kind):
-    """The language in words, for the model's instructions. Built from the same tables as the checks."""
+KEPT = {
+    1: ['An EASY trap is kept only if: it does something to a player who just walks in; a player who walks in',
+        'without knowing it can still get away by reacting once it goes off, in every room; the room can still',
+        'be crossed after it has gone off; and it is not a copy of a trap already in the library.'],
+    2: ['A HARD trap is kept only if: it does something to a player who just walks in; a player who knows',
+        'it is there can get through alive; reacting once it goes off is NOT enough in at least one room; the',
+        'room can still be crossed after it has gone off; and it is not a copy of a trap already in the library.',
+        'A trap that cannot be survived by reacting needs something visible (its build parts or "tell": "planks").'],
+    3: ['A DEADLY trap is kept only if: it kills a player who just walks in, in most rooms; reacting once it',
+        'goes off is NOT enough in at least one room; the room can still be crossed after it has gone off; and it',
+        'is not a copy of a trap already in the library. It does NOT have to be survivable, even knowing it is there.'],
+}
+
+
+def reference(kind, tier=2):
+    """The language in words, for the model's instructions. Built from the same tables as the checks.
+    ``tier`` is the piece difficulty (1 easy, 2 hard, 3 deadly) whose rules are spelled out for traps."""
     lines = [
         'A description is one JSON object. It never uses coordinates.',
         '',
@@ -337,11 +352,7 @@ def reference(kind):
                   'Blocks and doodads go on rows stand..top (and row floor for platform, crate, barrel, propane).',
                   'Timing: a bro covers 7 columns a second. An explosion 0.3 s after the trigger cannot be escaped;',
                   'one after 1 s can be outrun by anyone who keeps moving; falling barrels need about 0.4 s to land.',
-                  '',
-                  'A trap is kept only if: it does something to a player who just walks in; a player who knows',
-                  'it is there can get through alive; the room can still be crossed after it has gone off; and it',
-                  'is not a copy of a trap already in the library. A trap that cannot be survived by reacting',
-                  'needs something visible (its build parts or "tell": "planks").']
+                  ''] + KEPT[tier]
     else:
         lines += ['',
                   'A layout is kept only if the room can still be crossed door to door, most of what it adds can',

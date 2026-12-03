@@ -20,7 +20,7 @@ is indestructible, so no trap can block the route for good.
 """
 from ..level import EMPTY
 from ..triggers import Bombardment, Burn, Collapse, Explosion, SpawnMooks
-from . import extras
+from . import extras, themes
 from .builder import BRIDGES, LADDERS
 from .lattice import CAVE, EARTH, ROOM, YARD
 
@@ -123,7 +123,7 @@ def pit(b, lat, cell, d, prev=None, nxt=None):
     if not options:
         return False
     xa = b.rng.choice(options)
-    _dig_pit(b, xa, xa + width - 1, cell.floor, min(4, below.height - 1), 0.75 - 0.1 * d)
+    _dig_pit(b, xa, xa + width - 1, cell.floor, min(4, below.height - 1), max(0.1, 0.75 - 0.1 * d))
     cell.reserved.update(range(xa - 1, xa + width + 1))
     return True
 
@@ -382,7 +382,7 @@ def ground_pit(b, x0, x1, y, d):
     if not options or floor < 8:
         return False
     xa = rng.choice(options)
-    _dig_pit(b, xa, xa + width - 1, floor, 4, 0.75 - 0.1 * d)
+    _dig_pit(b, xa, xa + width - 1, floor, 4, max(0.1, 0.75 - 0.1 * d))
     return True
 
 
@@ -442,6 +442,12 @@ def bridges(b):
     return out
 
 
+def _share(d, base, slope, cap, top):
+    """Part of the candidate spots to rig: ``base + slope * d`` up to ``cap``, which held up to the
+    original top difficulty; past it the cap rises towards ``top``."""
+    return min(cap, base + slope * d) + (top - cap) * themes.beyond(d)
+
+
 def rig_bridges(b, d, share=None):
     """Rig a share of the bridges to give way under whoever reaches the middle. Returns how many.
 
@@ -449,7 +455,7 @@ def rig_bridges(b, d, share=None):
     it. On harder levels some drop the whole span at once.
     """
     rng = b.rng
-    share = min(0.75, 0.25 + 0.1 * d) if share is None else share
+    share = _share(d, 0.25, 0.1, 0.75, 0.9) if share is None else share
     count = 0
     for x0, x1, y in bridges(b):
         if rng.random() > share:
@@ -463,7 +469,7 @@ def rig_bridges(b, d, share=None):
         if d >= 3 and rng.random() < 0.1 * d:
             actions = [Collapse(x, y, 0.3 + 0.02 * k) for k, x in enumerate(planks)]
         else:
-            pace = max(0.12, 0.2 - 0.015 * d)
+            pace = max(0.12, 0.2 - 0.015 * d) - 0.04 * themes.beyond(d)
             actions = [Collapse(x, y, 0.3 + pace * abs(x - mid)) for x in planks[1:-1]]
         b.trigger(mid, y + 1, mid + 1, y + 3, actions)
         for x in planks:
@@ -489,7 +495,7 @@ def _ranked(rng, options):
 def rig_route(b, lat, route, d, skip=2):
     """Rig a share of the route's cells, never the same trap twice running. Returns how many were rigged."""
     rng = b.rng
-    share = min(0.65, 0.2 + 0.08 * d)  # tried on about four cells in ten at difficulty 3; not every try fits
+    share = _share(d, 0.2, 0.08, 0.65, 0.85)  # tried on about four cells in ten at difficulty 3; not every try fits
     last = None
     count = 0
     for k in range(skip, len(route) - 1):
@@ -520,7 +526,7 @@ SPACES = {'room': ROOM, 'passage': CAVE, 'tunnel': CAVE}
 def rig_rooms(b, d, share=None):
     """Rig a share of the rooms that structures registered with the builder. Returns how many."""
     rng = b.rng
-    share = min(0.7, 0.2 + 0.09 * d) if share is None else share
+    share = _share(d, 0.2, 0.09, 0.7, 0.9) if share is None else share
     last = None
     count = 0
     for room in sorted(b.rooms, key=lambda r: (r.x0, r.y0)):
@@ -542,7 +548,7 @@ def rig_outdoor(b, d, x_from, x_to, share=None):
     """Rig a share of the level stretches of open ground between two columns. Returns how many."""
     from . import populate
     rng = b.rng
-    share = min(0.6, 0.15 + 0.07 * d) if share is None else share
+    share = _share(d, 0.15, 0.07, 0.6, 0.8) if share is None else share
     cells = populate.outdoor_cells(b)
     count = 0
     x = x_from

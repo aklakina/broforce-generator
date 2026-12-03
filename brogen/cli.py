@@ -8,7 +8,7 @@ import sys
 from . import __version__, files, gen, paths, preview
 from .gen import themes
 
-COMMANDS = ('generate', 'inspect', 'list', 'clean', 'invent', 'library', 'rate')
+COMMANDS = ('generate', 'inspect', 'list', 'clean', 'invent', 'library', 'rate', 'tui')
 ENEMIES = ('Mook', 'Alien', 'HellEnemy', 'Vehicle')
 HAZARDS = ('TrapAlien', 'WallOfGuns', 'Alarm')
 
@@ -44,8 +44,10 @@ def _write_previews(campaign, folder, stem, scale):
     return out
 
 
-def cmd_generate(args):
+def cmd_generate(args, say=print):
+    """Generate ``args.count`` campaigns; progress lines go to ``say``. Returns the paths written."""
     folder = _levels_dir(args.out)
+    written = []
     for n in range(args.count):
         seed = args.seed if args.seed is not None else random.SystemRandom().randrange(10 ** 6)
         if args.seed is not None and args.count > 1:
@@ -55,7 +57,7 @@ def cmd_generate(args):
             from .director import library
             pieces = library.load(args.library or None)
             if not pieces:
-                print('(the library is empty: run "brogen invent" first to give the director pieces of its own)')
+                say('(the library is empty: run "brogen invent" first to give the director pieces of its own)')
         if args.director is not None:
             from .director import llm, plan as planner
             try:
@@ -69,21 +71,40 @@ def cmd_generate(args):
         if plan and plan.get('story'):
             campaign.description = '%s (brogen seed %s, difficulty %g)' % (plan['story'], seed, args.difficulty)
         path = files.save(campaign, folder, published=args.format == 'bfg')
-        print('%s  (seed %s, difficulty %g)' % (campaign.name, seed, args.difficulty))
+        written.append(path)
+        say('%s  (seed %s, difficulty %g)' % (campaign.name, seed, args.difficulty))
         if plan and plan.get('story'):
-            print('  "%s"' % plan['story'])
+            say('  "%s"' % plan['story'])
         for i, level in enumerate(campaign.levels):
-            print('  %d. %s' % (i + 1, _describe(level)))
+            say('  %d. %s' % (i + 1, _describe(level)))
             if getattr(level, 'pieces', None):
                 counts = collections.Counter(level.pieces)
-                print('       from the library: %s' % ', '.join(
+                say('       from the library: %s' % ', '.join(
                     '%s x%d' % (n, c) if c > 1 else n for n, c in sorted(counts.items())))
-        print('  -> %s' % path)
+        say('  -> %s' % path)
         if args.preview:
             shots = _write_previews(campaign, args.preview, files.file_name(campaign.name), args.scale)
-            print('  previews: %s' % os.path.dirname(shots[0]))
+            say('  previews: %s' % os.path.dirname(shots[0]))
     section = 'PUBLISHED' if args.format == 'bfg' else 'UNPUBLISHED'
-    print('In the game: Custom Campaigns, then look under %s in the local list.' % section)
+    say('In the game: Custom Campaigns, then look under %s in the local list.' % section)
+    return written
+
+
+def check_generate(args):
+    """Refuse out-of-range generate options (SystemExit with the reason) and clamp the difficulty."""
+    if not 1 <= args.levels <= 30:
+        sys.exit('--levels must be between 1 and 30')
+    if not 1 <= args.count <= 50:
+        sys.exit('--count must be between 1 and 50')
+    args.difficulty = max(1.0, min(themes.MAX_DIFFICULTY, args.difficulty))
+
+
+def cmd_tui(args):
+    try:
+        from . import tui
+    except ImportError as e:
+        sys.exit('The text UI needs the "textual" package (%s). Install it with:  pip install textual' % e)
+    tui.run(args)
 
 
 def _client(args):
@@ -94,7 +115,8 @@ def _client(args):
 def cmd_invent(args):
     from .director import invent, llm
     try:
-        kept = invent.run(_client(args), args.kind, args.count, args.library, args.brief or '', args.rounds, args.effort)
+        kept = invent.run(_client(args), args.kind, args.count, args.library, args.brief or '', args.rounds, args.effort,
+                          tier=args.difficulty)
     except llm.LLMError as e:
         sys.exit(str(e))
     print('%d of %d kept. Use them with:  python -m brogen generate --library' % (len(kept), args.count))
@@ -109,15 +131,19 @@ def cmd_library(args):
             sys.exit('No piece called %s' % args.show)
         import json
         spec = {k: v for k, v in piece.items() if k != 'meta'}
+        tier = library.difficulty(piece) if piece in mine else library.classify(spec)
         print(json.dumps(spec, indent=2))
-        print(gates.judge(spec).text())
+        print('Difficulty %d (%s)' % (tier, library.DIFFICULTIES[tier]))
+        print(gates.judge(spec, tier=tier).text())
         return
-    for title, pieces in (('Invented (%s)' % (args.library or library.default_dir()), mine),
-                          ('Shipped examples (already built into the generator)', library.examples())):
+    for title, pieces, invented in (('Invented (%s)' % (args.library or library.default_dir()), mine, True),
+                                    ('Shipped examples (already built into the generator)', library.examples(), False)):
         print(title)
         for p in pieces:
             meta = p.get('meta', {})
-            print('  %-7s %-24s %+d  %s' % (p['kind'], p['name'], meta.get('rating', 0), p['idea'][:90]))
+            tier = library.difficulty(p) if invented else library.classify(p)
+            print('  %-7s %-6s %-24s %+d  %s' % (p['kind'], library.DIFFICULTIES[tier], p['name'], meta.get('rating', 0),
+                                              p['idea'][:84]))
         if not pieces:
             print('  (none)')
 
@@ -185,7 +211,7 @@ def build_parser():
     g.add_argument('-n', '--levels', type=int, default=5, help='levels per campaign (default 5)')
     g.add_argument('-s', '--seed', help='seed; the same seed and options always give the same campaign')
     g.add_argument('-d', '--difficulty', type=float, default=3.0,
-                   help='1 gentle .. 5 brutal; it rises through the campaign (default 3)')
+                   help='1 gentle, 5 brutal, 10 merciless; it rises through the campaign (default 3)')
     g.add_argument('-t', '--theme', choices=sorted(themes.THEMES), help='use one theme for every level')
     g.add_argument('--shape', choices=sorted(gen.SHAPES),
                    help='use one level shape for every level (default: a mix): ascent = climb to a summit, '
@@ -209,6 +235,10 @@ def build_parser():
     v = sub.add_parser('invent', help='have the local model invent new traps and room layouts for the library')
     v.add_argument('kind', nargs='?', choices=('trap', 'layout', 'any'), default='any')
     v.add_argument('-n', '--count', type=int, default=1, help='how many to invent (default 1)')
+    v.add_argument('-d', '--difficulty', type=int, choices=(1, 2, 3), default=2,
+                   help='1 easy (beaten on reflexes, used in every level), 2 hard (only reading the warning gets you '
+                        'through; levels from difficulty 3), 3 deadly (no survival checks; levels from difficulty 5). '
+                        'Default 2')
     v.add_argument('--brief', help='what you would like, in your own words')
     v.add_argument('--rounds', type=int, default=4, help='tries the model gets at fixing a refused piece (default 4)')
     v.add_argument('--library', metavar='DIR', help='where invented pieces are kept (default: library/)')
@@ -240,6 +270,12 @@ def build_parser():
     c.add_argument('-o', '--out', help='folder to clean (default: the game\'s Levels folder)')
     c.add_argument('--dry-run', action='store_true', help='only show what would be removed')
     c.set_defaults(func=cmd_clean)
+
+    t = sub.add_parser('tui', help='open the text UI: generate, browse and clean campaigns, run the director')
+    t.add_argument('-o', '--out', help='Levels folder to use (default: the detected Broforce install)')
+    t.add_argument('--library', metavar='DIR', help='where invented pieces are kept (default: library/)')
+    _model_args(t)
+    t.set_defaults(func=cmd_tui)
     return p
 
 
@@ -249,11 +285,7 @@ def main(argv=None):
         argv.insert(0, 'generate')
     args = build_parser().parse_args(argv)
     if args.command == 'generate':
-        if not 1 <= args.levels <= 30:
-            sys.exit('--levels must be between 1 and 30')
-        if not 1 <= args.count <= 50:
-            sys.exit('--count must be between 1 and 50')
-        args.difficulty = max(1.0, min(5.0, args.difficulty))
+        check_generate(args)
     args.func(args)
 
 

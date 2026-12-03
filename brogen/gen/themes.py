@@ -39,6 +39,7 @@ class Palette:
         self.unlocked = set()      # enemy variations available regardless of difficulty
         self.density = 1.0         # enemy count multiplier
         self.tier = 0.0            # shift applied to difficulty when choosing enemy types
+        self.difficulty = 0.0      # the level's own difficulty, before any local push (set by maybe_mutate)
         self.vehicles = 1.0
         self.barrels = 1.0
         self.mines = 0.0
@@ -279,7 +280,8 @@ def make_palette(rng, theme):
 
 
 def maybe_mutate(rng, pal, difficulty, chance=0.5):
-    """Half the levels get a mutator that suits the difficulty and theme."""
+    """Half the levels get a mutator that suits the difficulty and theme. Also records the level's difficulty."""
+    pal.difficulty = difficulty
     if rng.random() >= chance:
         return
     options = [(name, settings) for name, start, settings in MUTATORS
@@ -299,6 +301,18 @@ def apply_mood(level, pal, theme, title=''):
 
 
 HARD_MODE_FROM = 5.2
+# The scale the player picks runs 1..MAX_DIFFICULTY. Up to 5 it is the original scale, whose levels top
+# out at OLD_TOP inside the generator; 6..10 push levels past OLD_TOP, up to MAX_DIFFICULTY + 1.
+MAX_DIFFICULTY = 10.0
+OLD_TOP = 6.0
+
+
+def beyond(d):
+    """How far ``d`` is past the original top, 0 (at or below OLD_TOP) .. 1 (at MAX_DIFFICULTY + 1).
+
+    Every knob that would otherwise stop growing at OLD_TOP adds this times its extra range, so
+    difficulties 1..5 build exactly what they always did."""
+    return max(0.0, min(1.0, (d - OLD_TOP) / (MAX_DIFFICULTY + 1.0 - OLD_TOP)))
 
 
 def apply_difficulty(level, difficulty):

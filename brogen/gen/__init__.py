@@ -67,7 +67,7 @@ def _sequence(rng, weighted, count, fixed=None):
 
 def generate_campaign(seed, levels=5, difficulty=3.0, theme=None, length='medium', name=None, shape=None,
                       pieces=None, plan=None):
-    """Build a campaign. Difficulty rises level by level from ``difficulty`` (1 gentle .. 5 brutal).
+    """Build a campaign. Difficulty rises level by level from ``difficulty`` (1 gentle, 5 brutal, 10 merciless).
 
     ``pieces`` are library descriptions (see ``brogen.director``) offered to every level beside the
     built-in traps and layouts. ``plan`` is a director's plan: {'name', 'levels': [{'theme', 'shape',
@@ -80,14 +80,16 @@ def generate_campaign(seed, levels=5, difficulty=3.0, theme=None, length='medium
     planned = (plan or {}).get('levels', [])
     out = []
     for i in range(levels):
-        d = min(6.0, difficulty + (1.5 * i / (levels - 1) if levels > 1 else 0.0))
+        # rises by up to 1.5; up to a start of 5 it stops at the original top of 6, above that one past the start
+        top = max(themes.OLD_TOP, difficulty + 1.0)
+        d = min(top, difficulty + (1.5 * i / (levels - 1) if levels > 1 else 0.0))
         title = names.level_name(rng, theme_seq[i])
         want = planned[i] if i < len(planned) else {}
         args = ('%s/%d' % (seed, i), want.get('theme') or theme_seq[i], d, want.get('shape') or shape_seq[i], length,
                 want.get('title') or title)
         if pieces:
             from ..director import stage
-            with stage.use(pieces, featured=want.get('pieces', ())):
+            with stage.use(pieces, featured=want.get('pieces', ()), difficulty=d):
                 out.append(generate_level(*args))
         else:
             out.append(generate_level(*args))

@@ -5,7 +5,7 @@ Run it before you start the game and it drops a fresh campaign into the game's `
 where it shows up in the Custom Campaigns menu like any other custom campaign. The game itself is
 not modified.
 
-Pure Python 3.9+, standard library only.
+Pure Python 3.9+, standard library only (the optional text UI needs `textual`).
 
 ## Use
 
@@ -33,7 +33,7 @@ On Windows you can also double-click `generate.bat`.
 | Option | Meaning |
 |---|---|
 | `-n`, `--levels N` | levels per campaign (default 5) |
-| `-d`, `--difficulty D` | 1 gentle .. 5 brutal; it rises by 1.5 through the campaign (default 3) |
+| `-d`, `--difficulty D` | 1 gentle, 5 brutal, 10 merciless; it rises by up to 1.5 through the campaign (default 3) |
 | `-t`, `--theme NAME` | one theme for every level: Jungle, Forest, City, Desert, BurningJungle, Hell, America |
 | `--shape NAME` | one level shape for every level: `ascent`, `descent`, `sprawl` or `overland` (default: a mix of the first three) |
 | `-l`, `--length` | `short`, `medium` (default) or `long` levels |
@@ -51,6 +51,27 @@ python -m brogen list              # campaigns this tool generated
 python -m brogen clean             # delete them (nothing else in Levels is touched)
 python -m brogen inspect FILE      # summarize any .bfg/.bfc campaign; --preview DIR renders its levels
 ```
+
+### Text UI
+
+```
+pip install textual        # once; or: pip install .[tui]
+python -m brogen tui       # or double-click tui.bat
+```
+
+A terminal UI over the same commands, in five tabs (F1 to F5):
+
+* **Generate** - every generate option as a form; Ctrl+G writes the campaign and shows the summary.
+* **Campaigns** - the campaigns brogen generated in the Levels folder, or any `.bfg`/`.bfc` you type
+  the path of. Enter opens one, and moving through its levels draws each map in colour right in the
+  terminal: start, boss, flags, cages, enemies and hazards marked (focus the map, then `-` / `+` to
+  zoom out and in). Delete one, or all generated ones (nothing else in the folder is touched).
+* **Library** - invented and shipped pieces with their description and gate report; rate the
+  invented ones up or down.
+* **Invent** - ask the local model for new traps and layouts and watch the rounds as they come in.
+* **Settings** - Levels folder, library folder, model server, model name and effort.
+
+`tui` takes `-o`, `--library`, `--url`, `--model` and `--effort` to fill in the Settings tab.
 
 The game folder is found through the Steam library list. Set `BROFORCE_DIR` to the game folder (or
 `BROFORCE_LEVELS` to the Levels folder) to override.
@@ -115,6 +136,14 @@ rises), how much of the route is rigged, how fast the traps are and how many pri
 rescue. From 5.2 up a level also switches on the game's hard mode, where enemies react much faster;
 with the default `-d 3` the last level of a campaign reaches 4.5, with `-d 4` it reaches 5.5.
 
+The scale runs to 10. Up to 5 it is unchanged (`-d 5` climbs to 6); from 6 the campaign climbs to
+one above where it starts, so `-d 10` ends at 11. Past 6 everything keeps growing: more enemies
+(about ten more per level for each step, as below 5), fewer of them plain riflemen and bombers
+(about half of the troops at 5, a quarter at 10), more of the route rigged, bigger ambushes and
+powder stores, faster bridges, spike pits that are hardly ever planked over, and hard mode on every
+level. The number of traps grows more slowly up there (about 14 per level at 5, 18 at 10), because by
+then most of the spots that can take one already have one.
+
 ## The director (experimental)
 
 A language model running on your own machine can plan campaigns and invent new traps and room
@@ -126,6 +155,7 @@ tool builds that into test rooms, plays the trap forward, and keeps the piece on
 
 ```
 python -m brogen invent trap -n 5            # ask for five new traps; the ones that pass go into library/
+python -m brogen invent trap -d 3            # a deadly one, for the most brutal levels (-d 1 easy, 2 hard)
 python -m brogen invent layout --brief "something to climb"
 python -m brogen library                     # what is in the library; --show NAME for one piece and its report
 python -m brogen generate --library          # generate with the invented pieces mixed in
@@ -154,8 +184,10 @@ explode, burn, make a block appear, bring in enemies. The server is given the la
 a JSON schema, so the model's answer is always well-formed. `brogen/director/pieces/` holds nine
 examples; they are the generator's own traps and layouts written in the language.
 
-**The gates** (`brogen/director/gates.py`). A piece is built in eight test rooms (room and cave,
-several sizes, entered from either side, with and without a way out at the far end) and must be:
+**The gates** (`brogen/director/gates.py`). A piece is built in sixteen test rooms (room and cave,
+9-24 wide and 5-10 high, entered from either side, with and without a way out at the far end) and
+must be as below. Half of them are the sizes most real rooms have (9-14 by 6-8); the other half are
+the widest real rooms and beyond, so a piece that only works in a small room is refused:
 
 | Gate | Meaning |
 |---|---|
@@ -166,8 +198,29 @@ several sizes, entered from either side, with and without a way out at the far e
 | new | it is not a near copy of a piece already in the library |
 
 A refused piece goes back to the model with the reasons, a text picture of the room and a timeline
-of what happened, for up to four tries. When a piece is placed in a real level it is judged again
-in that room, with its furniture and neighbours, and left out where it would be unfair there.
+of what happened, for up to four tries.
+
+**Difficulty of a piece.** Every piece is invented at one of three difficulties (`invent -d`, default
+2), which is saved with it (`"difficulty"` in its `meta`) and decides both what the gates ask of it
+and which levels it goes into:
+
+| Difficulty | Trap gates | Used in levels of difficulty |
+|---|---|---|
+| 1 easy | fair, and beaten on reflexes in every room: whoever walks in blind can still get away | any (most often below 3) |
+| 2 hard | fair, but reflexes alone are not enough everywhere: only reading the warning always works | 3 and up (most often 3-5) |
+| 3 deadly | no reflex or survival check at all; it must kill a player who walks in, and reflexes alone must not be enough everywhere | 5 and up |
+
+A piece comes up most often in the levels its difficulty suits, less in harder ones, and never in
+easier ones. Layouts have no survival test, so for them the difficulty is what the model is asked
+for (low steps and cover; a real climb; narrow ledges over drops) and where they are used. Pieces
+invented before pieces had a difficulty are classified the first time the library is read and
+saved with it: a trap is easy if reflexes beat it in every test room, otherwise hard; a layout is easy.
+
+When a piece is placed in a real level it is judged again in that room, with its furniture and
+neighbours, against its own difficulty (an easy trap must still be beaten on reflexes there, a hard
+one survived by a player who knows it), and left out where it fails. From level difficulty 5 up that
+check is dropped for every piece: a placed trap may kill even a player who knows it is there. The
+room must still be crossable before and after it goes off, so the level can always be finished.
 
 **How it does in practice.** With `gpt-oss-20b` at the default low effort a try takes a few seconds
 on a 16 GB card. In the first sessions 21 of 27 requested pieces passed within five tries, most on
@@ -250,6 +303,7 @@ brogen/
   files.py, paths.py             saving into the Levels folder, finding the game
   preview.py                     PNG map renderer
   cli.py                         command line
+  tui.py                         text UI (needs textual)
   gen/                           the generator
     builder.py                   grid toolkit
     lattice.py                   coarse grid of rooms, caves and yards; links between them

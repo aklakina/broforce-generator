@@ -200,7 +200,7 @@ def _cap(b):
 
 
 def build_level(rng, theme, difficulty, width, title=''):
-    """Generate one level. ``difficulty`` runs from 1 (gentle) to about 6 (brutal)."""
+    """Generate one level. ``difficulty`` runs from 1 (gentle) through 6 (brutal) to 11 (merciless)."""
     pal = themes.make_palette(rng, theme)
     b = Builder(width, HEIGHT, rng, pal)
     d = difficulty

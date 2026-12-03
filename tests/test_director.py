@@ -7,6 +7,7 @@ import random
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from brogen import gen
@@ -237,18 +238,18 @@ class GatesTest(unittest.TestCase):
     def test_every_shipped_example_passes(self):
         for piece in library.examples():
             spec = {k: v for k, v in piece.items() if k != 'meta'}
-            report = gates.judge(spec)
+            report = gates.judge(spec, tier=library.classify(spec))
             self.assertTrue(report.ok, '%s: %s' % (spec['name'], report.faults))
             self.assertGreaterEqual(report.grade['rooms'], 4, spec['name'])
 
     def test_a_new_idea_passes_and_a_renamed_one_does_not(self):
         known = library.examples()
-        self.assertTrue(gates.judge(FUSE_BARRELS, known).ok)
+        self.assertTrue(gates.judge(FUSE_BARRELS, known, tier=1).ok)
         twin = example('spike_pit')
         twin.update(name='deeper_pit')
         twin['span']['width'] = [4, 5]
         twin['actions'][0]['stagger'] = 0.06
-        report = gates.judge(twin, known)
+        report = gates.judge(twin, known, tier=1)
         self.assertFalse(report.ok)
         self.assertIn('too close to "spike_pit"', report.text())
 
@@ -260,6 +261,20 @@ class GatesTest(unittest.TestCase):
         report = gates.judge(dud)
         self.assertFalse(report.ok)
         self.assertIn('does nothing', report.text())
+
+    def test_each_difficulty_asks_for_its_own_kind_of_trap(self):
+        reflexes = example('spike_pit')      # anyone who reacts once it goes off gets clear
+        warning = example('barrel_shelf')    # only reading the shelf gets everyone through
+        nobody = example('barrel_shelf')
+        nobody['actions'][0].update(delay=0.0, stagger=0.0)  # all at once: nobody gets clear in a low room
+        nobody['name'] = 'instant_shelf'
+        # the shelf kills a player who walks in in too few of the rooms to count as deadly
+        for spec, passes in ((reflexes, [1]), (warning, [2]), (nobody, [3])):
+            self.assertEqual([t for t in (1, 2, 3) if gates.judge(spec, tier=t).ok], passes, spec['name'])
+        self.assertIn('makes it an easy trap', gates.judge(reflexes, tier=2).text())
+        self.assertIn('cannot be beaten on reflexes', gates.judge(warning, tier=1).text())
+        self.assertEqual(library.classify(reflexes), 1)
+        self.assertEqual(library.classify(warning), 2)
 
     def test_reports_show_the_room_and_what_happened(self):
         spec = example('barrel_shelf')
@@ -295,6 +310,50 @@ class StageTest(unittest.TestCase):
                              sorted(p for p in level.pieces if p in ('lock_in', 'fuse_barrels')))
         self.assertTrue({'lock_in', 'catwalk'} & seen, seen)
         self.assertFalse(extras.TRAPS or extras.LAYOUTS)  # nothing left behind for plain generation
+
+    def test_survivability_is_only_required_below_difficulty_five(self):
+        real = survive.check
+
+        def nobody_lives(*args, **kw):  # the real search, with every player killed: the room still has to stay crossable
+            v = real(*args, **kw)
+            v.blind = v.aware = False
+            return v
+
+        def placed(difficulty):
+            out = []
+            for i, shape in enumerate(('ascent', 'descent', 'sprawl') * 2):
+                level = gen.generate_campaign('deadly%d' % i, levels=1, difficulty=difficulty, shape=shape,
+                                              pieces=[language.validate(FUSE_BARRELS)]).levels[0]
+                rules.walk(level)  # the way through must still be there either way
+                level.validate()
+                out += level.pieces
+            return out
+        with unittest.mock.patch.object(stage.survive, 'check', nobody_lives):
+            self.assertEqual(placed(stage.UNCHECKED_FROM - 0.5), [])
+            self.assertIn('fuse_barrels', placed(stage.UNCHECKED_FROM))
+
+    def test_pieces_only_go_into_levels_hard_enough_for_them(self):
+        def piece(name, tier):
+            return dict(language.validate(dict(FUSE_BARRELS, name=name)), meta={'difficulty': tier})
+        pieces = [piece('soft', 1), piece('mean', 2), piece('lethal', 3)]
+        for d, offered in ((2.0, ['soft']), (3.0, ['soft', 'mean']), (5.0, ['soft', 'mean', 'lethal'])):
+            with stage.use(pieces, difficulty=d):
+                weights = {fn.__name__: w for fn, w, _ in extras.TRAPS}
+            self.assertEqual(sorted(weights), sorted(offered), d)
+            self.assertEqual(max(weights, key=weights.get), offered[-1], d)  # the one that suits it best
+        self.assertFalse(extras.TRAPS)
+        level = gen.generate_campaign('tiers', levels=1, difficulty=2.0, shape='ascent', pieces=pieces).levels[0]
+        self.assertFalse({'mean', 'lethal'} & set(level.pieces))
+
+    def test_old_pieces_get_a_difficulty_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library.save(language.validate(example('spike_pit')), {'rating': 0}, folder)
+            library.save(language.validate(example('barrel_shelf')), {'rating': 0}, folder)
+            library.save(language.validate(example('ziggurat')), {'rating': 0}, folder)
+            got = {p['name']: p['meta']['difficulty'] for p in library.load(folder)}
+            self.assertEqual(got, {'spike_pit': 1, 'barrel_shelf': 2, 'ziggurat': 1})
+            with open(library.path('barrel_shelf', folder), encoding='utf-8') as f:
+                self.assertEqual(json.load(f)['meta'], {'rating': 0, 'difficulty': 2})  # written back
 
     def test_plain_generation_does_not_use_the_library(self):
         level = gen.generate_level('plain', 'Jungle', 3.0, 'ascent', 'medium')
@@ -378,11 +437,13 @@ class ModelTest(unittest.TestCase):
         Scripted.replies = [dud, 'Here you go: ' + json.dumps(FUSE_BARRELS)]
         lines = []
         with tempfile.TemporaryDirectory() as folder:
-            kept = invent.run(llm.Client(self.url), 'trap', 1, folder, brief='something with barrels', say=lines.append)
+            kept = invent.run(llm.Client(self.url), 'trap', 1, folder, brief='something with barrels', say=lines.append,
+                              tier=1)
             self.assertEqual([p['name'] for p in kept], ['fuse_barrels'])
             saved = library.load(folder)
             self.assertEqual(saved[0]['meta']['model'], 'gpt-oss-20b')
             self.assertEqual(saved[0]['meta']['rounds'], 2)
+            self.assertEqual(saved[0]['meta']['difficulty'], 1)
             self.assertEqual(library.rate('fuse_barrels', -1, folder)['rating'], -1)
             library.rate('fuse_barrels', -1, folder)
             self.assertTrue(library.rate('fuse_barrels', -1, folder)['retired'])
@@ -393,6 +454,8 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(first['response_format']['json_schema']['schema'], language.schema('trap'))
         self.assertIn('something with barrels', first['messages'][-1]['content'])
         self.assertIn('spike_pit', first['messages'][-1]['content'])
+        self.assertIn('DIFFICULTY 1 of 3, EASY', first['messages'][-1]['content'])
+        self.assertIn('An EASY trap is kept only if', first['messages'][-1]['content'])
         self.assertEqual(len(second['messages']), 4)
         self.assertIn('nothing there burns', second['messages'][-1]['content'])
         self.assertTrue(any('refused' in line for line in lines))
