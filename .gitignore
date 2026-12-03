@@ -5,12 +5,7 @@ build/
 dist/
 .venv/
 
-# Rider / .NET template leftovers (an empty C# project from before the tool became Python)
-bin/
-obj/
-.idea/
-/broforce_generator/
-*.slnx
+# PyCharm: project files are shared, per-user state is ignored in .idea/.gitignore
 
 # rendered maps
 previews/
