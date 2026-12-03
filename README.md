@@ -115,6 +115,66 @@ rises), how much of the route is rigged, how fast the traps are and how many pri
 rescue. From 5.2 up a level also switches on the game's hard mode, where enemies react much faster;
 with the default `-d 3` the last level of a campaign reaches 4.5, with `-d 4` it reaches 5.5.
 
+## The director (experimental)
+
+A language model running on your own machine can plan campaigns and invent new traps and room
+layouts. It is optional: without it the generator works exactly as described above.
+
+The model never writes blocks or code. It writes a small JSON description ("barrels on a shelf
+over the span; the shelf collapses, nearest end first, 0.3 s after someone walks under it"), the
+tool builds that into test rooms, plays the trap forward, and keeps the piece only if it holds up.
+
+```
+python -m brogen invent trap -n 5            # ask for five new traps; the ones that pass go into library/
+python -m brogen invent layout --brief "something to climb"
+python -m brogen library                     # what is in the library; --show NAME for one piece and its report
+python -m brogen generate --library          # generate with the invented pieces mixed in
+python -m brogen generate --director "a long way down into hell"   # the model also plans the campaign
+python -m brogen rate NAME up                # after playing: up = more of it, down = less, three downs retire it
+```
+
+**The model.** Any server that speaks the OpenAI chat API on your machine will do. It was built for
+`gpt-oss-20b` (MXFP4, about 12 GB, fits a 16 GB card) under llama.cpp:
+
+```
+llama-server -m gpt-oss-20b-MXFP4.gguf --alias gpt-oss-20b -c 16384 --port 8080
+```
+
+Point the tool at another address with `--url` or `BROGEN_LLM_URL`, and name a model with `--model`
+or `BROGEN_LLM_MODEL` (default: whatever the server has loaded). The server must have a model
+loaded; one started with no model lists none and every request fails.
+
+**The language** (`brogen/director/language.py`). A description never uses coordinates. Columns
+are named relative to the room or to a *span* the generator places (`span.start`, `room.far-1`,
+`room.50%`), always in the direction the players walk; rows relative to the floor and ceiling
+(`stand`, `floor-4`, `top-1`). It can build blocks (wall, slab, planks, ladder, crate, sandbag,
+barrel, propane), spikes, saws and mines, dig pits, and wire one trigger to timed actions:
+collapse, explode, burn, make a block appear, bring in enemies. The server is given the language as
+a JSON schema, so the model's answer is always well-formed. `brogen/director/pieces/` holds nine
+examples; they are the generator's own traps and layouts written in the language.
+
+**The gates** (`brogen/director/gates.py`). A piece is built in eight test rooms (room and cave,
+several sizes, entered from either side, with and without a way out at the far end) and must be:
+
+| Gate | Meaning |
+|---|---|
+| buildable | it fits several rooms and never contradicts itself |
+| walkable | the room can be crossed before the trap goes off, and again afterwards |
+| has teeth | a player who just runs in, or stops where it went off, is hurt, stopped or ambushed |
+| fair | a player can live through it: on reflexes, or by knowing it is there if something visible gives it away |
+| new | it is not a near copy of a piece already in the library |
+
+A refused piece goes back to the model with the reasons, a text picture of the room and a timeline
+of what happened, for up to four tries. When a piece is placed in a real level it is judged again
+in that room, with its furniture and neighbours, and left out where it would be unfair there.
+
+**What the judging rests on.** `sim.py` plays a trigger's actions forward and `survive.py` searches,
+one time step at a time, for a way a player could live. Both use numbers read from the game's code
+(run speed, fall speed, blast radius) and assumptions where the code was not conclusive, each
+marked in `sim.py`: which blocks a blast breaks, how long a fuse burns, that only barrels and tanks
+fall. Players in the model do not shoot, so a trap that is only beaten by shooting it first is
+refused. Enemies are counted, not played. None of it has been checked against the running game.
+
 ## How it stays compatible with the game
 
 The file format, the placement rules and the way every trap works were read from the installed
@@ -140,7 +200,9 @@ game's own code and prefab data, and checked against community campaigns:
   with the game's movement numbers (three cells of jump, four across a gap, climbing any sheer face
   or ladder, stopped by overhangs, ducking through one-cell gaps, shooting a single block out of
   the way but never digging further). Every checkpoint, the final flag and at least one prisoner
-  have to be reachable that way, or the layout is thrown away.
+  have to be reachable that way, or the layout is thrown away. A saw blade's reach is closed until
+  somewhere level with it and in clear line of it can be reached (bros shoot sideways, and a blade
+  shot loose rolls away), so a blade nobody can get level with blocks the way.
 * **Traps.** `tests/test_triggers.py` holds the trap invariants: trigger zones on floor that can be
   walked, spikes only at the bottom of real drops, rigged bridges that are real spans, nothing
   blowing up or giving way next to the start, a checkpoint or the boss.
@@ -191,5 +253,14 @@ brogen/
     rules.py, reach.py           the checks a level must pass before it is written; the walk check
     terrain.py, populate.py      surface, rock veins, caves; endings, cages, pickups, hazards
     decorate.py, themes.py       scenery and backdrops; per-theme blocks, enemies, mutators
+    extras.py                    where pieces from outside the built-in set are offered to the passes
+  director/                      the local-model director
+    language.py                  the description language, its checks and its JSON schema
+    interp.py                    description + room -> plan of blocks, doodads, trigger, actions
+    sim.py, survive.py           what a trap does over time; whether a player can live through it
+    gates.py                     test rooms and the gates a piece must pass
+    library.py, pieces/          invented pieces on disk; the shipped examples
+    llm.py, invent.py, plan.py   model client; the invention loop; campaign plans
+    stage.py                     building library pieces into real levels
 tools/                           ildump.py (read-only .NET metadata reader), dump_enums.py
 ```

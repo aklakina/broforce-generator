@@ -14,3 +14,6 @@ obj/
 
 # rendered maps
 previews/
+
+# pieces the director invented on this machine
+/library/

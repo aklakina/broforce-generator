@@ -1,0 +1,49 @@
+{
+  "name": "barrel_shelf",
+  "kind": "trap",
+  "idea": "Barrels stand on a shelf under the ceiling. The shelf starts to give way as the players pass beneath, nearest end first, and the barrels come down one after another. Spot the shelf and run straight through, or jump back and let them fall.",
+  "needs": {
+    "where": [
+      "room",
+      "cave"
+    ],
+    "min_width": 9,
+    "min_height": 6,
+    "min_difficulty": 1
+  },
+  "span": {
+    "width": [
+      3,
+      5
+    ],
+    "zone": "anywhere"
+  },
+  "build": [
+    {
+      "put": "block",
+      "what": "slab",
+      "cols": "span",
+      "rows": "top-1"
+    },
+    {
+      "put": "block",
+      "what": "barrel",
+      "cols": "span",
+      "rows": "top"
+    }
+  ],
+  "trigger": {
+    "cols": "span"
+  },
+  "actions": [
+    {
+      "do": "collapse",
+      "cols": "span",
+      "rows": "top-1",
+      "delay": 0.3,
+      "stagger": 0.1,
+      "order": "travel"
+    }
+  ],
+  "tell": "none"
+}

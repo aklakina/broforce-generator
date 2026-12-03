@@ -1,0 +1,32 @@
+{
+  "name": "wall_shelf",
+  "kind": "layout",
+  "idea": "A ledge jutting from the wall above the way in, high enough to shoot down from; reached by climbing the wall.",
+  "needs": {
+    "where": [
+      "room",
+      "cave"
+    ],
+    "min_width": 8,
+    "min_height": 6,
+    "min_difficulty": 1
+  },
+  "span": {
+    "width": [
+      2,
+      3
+    ],
+    "zone": "entry"
+  },
+  "build": [
+    {
+      "put": "block",
+      "what": "slab",
+      "cols": [
+        "room.entry",
+        "room.entry+2"
+      ],
+      "rows": "stand+3"
+    }
+  ]
+}

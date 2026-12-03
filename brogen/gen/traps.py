@@ -20,6 +20,7 @@ is indestructible, so no trap can block the route for good.
 """
 from ..level import EMPTY
 from ..triggers import Bombardment, Burn, Collapse, Explosion, SpawnMooks
+from . import extras
 from .builder import BRIDGES, LADDERS
 from .lattice import CAVE, EARTH, ROOM, YARD
 
@@ -503,7 +504,7 @@ def rig_route(b, lat, route, d, skip=2):
                         count += 1
                         break
             continue
-        options = [o for o in INDOOR if cell.kind in o[2] and o[0] is not last]
+        options = [o for o in INDOOR + extras.TRAPS if cell.kind in o[2] and o[0] is not last]
         for fn, _, _ in _ranked(rng, options):
             if fn(b, lat, cell, d, route[k - 1], route[k + 1]):
                 cell.role = 'trap'
@@ -528,7 +529,7 @@ def rig_rooms(b, d, share=None):
         if b.is_quiet(room.x0) or b.is_quiet(room.x1):
             continue
         cell = Space(b, room, SPACES[room.kind])
-        for fn, _, _ in _ranked(rng, [o for o in INDOOR if cell.kind in o[2] and o[0] is not last]):
+        for fn, _, _ in _ranked(rng, [o for o in INDOOR + extras.TRAPS if cell.kind in o[2] and o[0] is not last]):
             if fn(b, None, cell, d):
                 b.no_flag.append((room.x0 - 2, room.x1 + 2))
                 last = fn

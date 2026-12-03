@@ -27,7 +27,7 @@ def start_row(level):
 def walk(level):
     """Raise ValueError unless every flag can be walked to from the start and a prisoner can be freed."""
     from . import reach
-    seen = reach.flood(level, reach.start_cell(level))
+    seen = reach.walk(level, reach.start_cell(level))
     for d in level.doodads:
         if d.type == 'CheckPoint' and not any((d.x + o, d.y) in seen for o in (-1, 0, 1)):
             raise ValueError('no way to walk to the flag at (%d, %d)' % (d.x, d.y))

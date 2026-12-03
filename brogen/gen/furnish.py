@@ -5,6 +5,7 @@ as (x0, x1, y), where y is the row a unit stands on. Furnishing never blocks ``c
 columns at floor level or ``cell.shafts`` columns at any height.
 """
 from ..level import EMPTY
+from . import extras
 from .lattice import CAVE, ROOM
 
 
@@ -161,11 +162,11 @@ def furnish(b, cell):
     rng = b.rng
     if cell.kind not in (ROOM, CAVE):
         return
-    layout = b.pal.pick(LAYOUTS)
+    layout = b.pal.pick(LAYOUTS + extras.LAYOUTS)
     if layout is not None:
         layout(b, cell)
         if rng.random() < 0.25:  # big rooms can take a second feature
-            other = b.pal.pick(LAYOUTS)
+            other = b.pal.pick(LAYOUTS + extras.LAYOUTS)
             if other is not None and other is not layout and cell.width >= 11:
                 other(b, cell)
     for _ in range(rng.choice((0, 1, 1, 2))):

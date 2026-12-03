@@ -22,12 +22,13 @@ REACH = {0: 4, 1: 3, 2: 2, 3: 1}  # cells of rise in a jump -> cells it can stil
 DIG = 1  # blocks in a row a bro on a floor shoots out of its way
 
 
-def flood(level, start):
-    """The set of (x, y) feet positions reachable from ``start``."""
+def flood(level, start, forbidden=frozenset()):
+    """The set of (x, y) feet positions reachable from ``start``. ``forbidden`` cells are open but
+    deadly (a saw blade's reach): they cannot be entered and give nothing to hold on to."""
     fg, w, h = level.fg, level.width, level.height
 
     def free(x, y):
-        return 0 <= x < w and 0 <= y < h and fg[x][y] in PASSABLE
+        return 0 <= x < w and 0 <= y < h and fg[x][y] in PASSABLE and (x, y) not in forbidden
 
     def block(x, y):
         return 0 <= x < w and 0 <= y < h and fg[x][y] not in PASSABLE
@@ -72,6 +73,48 @@ def flood(level, start):
     return seen
 
 
+SAW_RANGE = 14  # blocks a shot is counted on to carry to a saw blade
+
+
+def saw_boxes(level):
+    """The 3x3 reach of every saw blade: [set of cells]."""
+    return [{(d.x + dx, d.y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+            for d in level.doodads if d.type == 'Trap' and d.variation in (2, 3)]
+
+
+def walk(level, start):
+    """Cells reachable from ``start`` with the saw blades taken into account.
+
+    A blade kills on touch and cannot be jumped from its own floor, so its reach is closed. Bros
+    shoot sideways: once somewhere level with the blade and in clear line of it can be reached,
+    the blade can be shot loose and its reach opens. A blade nobody can get level with (at the
+    head of a ladder, say) stays closed for good."""
+    fg, w = level.fg, level.width
+    boxes = saw_boxes(level)
+    while True:
+        closed = frozenset(c for box in boxes for c in box)
+        seen = flood(level, start, closed)
+        if not boxes:
+            return seen
+        left = []
+        for box in boxes:
+            xs = [x for x, _ in box]
+            shot = False
+            for y in {y for _, y in box}:
+                for edge, step in ((min(xs), -1), (max(xs), 1)):
+                    x = edge + step
+                    while 0 <= x < w and abs(x - edge) <= SAW_RANGE and fg[x][y] in PASSABLE:
+                        if (x, y) in seen:
+                            shot = True
+                            break
+                        x += step
+            if not shot:
+                left.append(box)
+        if len(left) == len(boxes):
+            return seen
+        boxes = left
+
+
 def start_cell(level):
     """Where the players' feet first touch: at the spawn point if the level has one, else where the
     game sets them down in column 5."""
@@ -84,6 +127,6 @@ def start_cell(level):
 
 def unreachable(level):
     """Checkpoints (the final flag among them) that cannot be walked to from the start: [(x, y)]."""
-    seen = flood(level, start_cell(level))
+    seen = walk(level, start_cell(level))
     return [(d.x, d.y) for d in level.doodads if d.type == 'CheckPoint'
             and not any((d.x + o, d.y) in seen for o in (-1, 0, 1))]

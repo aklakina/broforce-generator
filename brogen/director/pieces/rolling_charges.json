@@ -1,0 +1,45 @@
+{
+  "name": "rolling_charges",
+  "kind": "trap",
+  "idea": "Charges go off one after another down the room, starting behind whoever walked in and chasing them to the far end. Keep running.",
+  "needs": {
+    "where": [
+      "room"
+    ],
+    "min_width": 10,
+    "min_height": 5,
+    "min_difficulty": 3
+  },
+  "span": {
+    "width": [
+      2,
+      2
+    ],
+    "zone": "entry"
+  },
+  "build": [],
+  "trigger": {
+    "cols": "span"
+  },
+  "actions": [
+    {
+      "do": "explode",
+      "cols": "span.start-2",
+      "rows": "stand",
+      "delay": 0.9
+    },
+    {
+      "do": "explode",
+      "cols": "span.start+2",
+      "rows": "stand",
+      "delay": 1.5
+    },
+    {
+      "do": "explode",
+      "cols": "span.start+5",
+      "rows": "stand",
+      "delay": 2.1
+    }
+  ],
+  "tell": "planks"
+}

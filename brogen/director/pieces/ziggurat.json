@@ -1,0 +1,47 @@
+{
+  "name": "ziggurat",
+  "kind": "layout",
+  "idea": "A stepped mound in the middle of the room: cover from below, high ground from above, and a climb either way.",
+  "needs": {
+    "where": [
+      "room",
+      "cave"
+    ],
+    "min_width": 11,
+    "min_height": 6,
+    "min_difficulty": 1
+  },
+  "span": {
+    "width": [
+      6,
+      6
+    ],
+    "zone": "middle"
+  },
+  "build": [
+    {
+      "put": "block",
+      "what": "slab",
+      "cols": "span",
+      "rows": "stand"
+    },
+    {
+      "put": "block",
+      "what": "slab",
+      "cols": [
+        "span.start+1",
+        "span.end-1"
+      ],
+      "rows": "stand+1"
+    },
+    {
+      "put": "block",
+      "what": "slab",
+      "cols": [
+        "span.start+2",
+        "span.end-2"
+      ],
+      "rows": "stand+2"
+    }
+  ]
+}

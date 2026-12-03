@@ -1,0 +1,78 @@
+{
+  "name": "lock_in",
+  "kind": "trap",
+  "idea": "Crates slam into place across the room on both sides of the players, soldiers drop in, and six seconds later the crates give way. Fight in the box or shoot a way out.",
+  "needs": {
+    "where": [
+      "room",
+      "cave"
+    ],
+    "min_width": 11,
+    "min_height": 5,
+    "min_difficulty": 2
+  },
+  "span": {
+    "width": [
+      5,
+      6
+    ],
+    "zone": "middle"
+  },
+  "build": [],
+  "trigger": {
+    "cols": [
+      "span.start+2",
+      "span.end-2"
+    ]
+  },
+  "actions": [
+    {
+      "do": "spawn_block",
+      "what": "crate",
+      "cols": "span.start",
+      "rows": [
+        "stand",
+        "top"
+      ],
+      "delay": 0.25
+    },
+    {
+      "do": "spawn_block",
+      "what": "crate",
+      "cols": "span.end",
+      "rows": [
+        "stand",
+        "top"
+      ],
+      "delay": 0.25
+    },
+    {
+      "do": "spawn_enemies",
+      "cols": "span.mid",
+      "rows": "top-1",
+      "count": 3,
+      "enemy": "soldiers",
+      "parachute": true,
+      "delay": 0.6
+    },
+    {
+      "do": "collapse",
+      "cols": "span.start",
+      "rows": [
+        "stand",
+        "top"
+      ],
+      "delay": 6.0
+    },
+    {
+      "do": "collapse",
+      "cols": "span.end",
+      "rows": [
+        "stand",
+        "top"
+      ],
+      "delay": 6.0
+    }
+  ],
+  "tell": "planks"
+}

@@ -1,0 +1,37 @@
+{
+  "name": "rafters_ambush",
+  "kind": "trap",
+  "idea": "Paratroopers drop out of the rafters once the players reach the middle of the room. Nothing warns of it; be ready to shoot upwards.",
+  "needs": {
+    "where": [
+      "room",
+      "cave"
+    ],
+    "min_width": 8,
+    "min_height": 6,
+    "min_difficulty": 1
+  },
+  "span": {
+    "width": [
+      3,
+      3
+    ],
+    "zone": "middle"
+  },
+  "build": [],
+  "trigger": {
+    "cols": "span"
+  },
+  "actions": [
+    {
+      "do": "spawn_enemies",
+      "cols": "span.mid",
+      "rows": "top-1",
+      "count": 4,
+      "enemy": "soldiers",
+      "parachute": true,
+      "delay": 0.3
+    }
+  ],
+  "tell": "none"
+}

@@ -8,7 +8,7 @@ import sys
 from . import __version__, files, gen, paths, preview
 from .gen import themes
 
-COMMANDS = ('generate', 'inspect', 'list', 'clean')
+COMMANDS = ('generate', 'inspect', 'list', 'clean', 'invent', 'library', 'rate')
 ENEMIES = ('Mook', 'Alien', 'HellEnemy', 'Vehicle')
 HAZARDS = ('TrapAlien', 'WallOfGuns', 'Alarm')
 
@@ -50,19 +50,85 @@ def cmd_generate(args):
         seed = args.seed if args.seed is not None else random.SystemRandom().randrange(10 ** 6)
         if args.seed is not None and args.count > 1:
             seed = '%s-%d' % (args.seed, n + 1)
+        pieces = plan = None
+        if args.library is not None or args.director is not None:
+            from .director import library
+            pieces = library.load(args.library or None)
+            if not pieces:
+                print('(the library is empty: run "brogen invent" first to give the director pieces of its own)')
+        if args.director is not None:
+            from .director import llm, plan as planner
+            try:
+                plan = planner.ask(llm.Client(args.url, args.model), args.levels, args.difficulty, pieces or (),
+                                   args.director, args.effort)
+            except llm.LLMError as e:
+                sys.exit('The director could not plan the campaign: %s' % e)
         campaign = gen.generate_campaign(seed, levels=args.levels, difficulty=args.difficulty, theme=args.theme,
                                          length=args.length, name=args.name if args.count == 1 else None,
-                                         shape=args.shape)
+                                         shape=args.shape, pieces=pieces, plan=plan)
+        if plan and plan.get('story'):
+            campaign.description = '%s (brogen seed %s, difficulty %g)' % (plan['story'], seed, args.difficulty)
         path = files.save(campaign, folder, published=args.format == 'bfg')
         print('%s  (seed %s, difficulty %g)' % (campaign.name, seed, args.difficulty))
+        if plan and plan.get('story'):
+            print('  "%s"' % plan['story'])
         for i, level in enumerate(campaign.levels):
             print('  %d. %s' % (i + 1, _describe(level)))
+            if getattr(level, 'pieces', None):
+                counts = collections.Counter(level.pieces)
+                print('       from the library: %s' % ', '.join(
+                    '%s x%d' % (n, c) if c > 1 else n for n, c in sorted(counts.items())))
         print('  -> %s' % path)
         if args.preview:
             shots = _write_previews(campaign, args.preview, files.file_name(campaign.name), args.scale)
             print('  previews: %s' % os.path.dirname(shots[0]))
     section = 'PUBLISHED' if args.format == 'bfg' else 'UNPUBLISHED'
     print('In the game: Custom Campaigns, then look under %s in the local list.' % section)
+
+
+def _client(args):
+    from .director import llm
+    return llm.Client(args.url, args.model)
+
+
+def cmd_invent(args):
+    from .director import invent, llm
+    try:
+        kept = invent.run(_client(args), args.kind, args.count, args.library, args.brief or '', args.rounds, args.effort)
+    except llm.LLMError as e:
+        sys.exit(str(e))
+    print('%d of %d kept. Use them with:  python -m brogen generate --library' % (len(kept), args.count))
+
+
+def cmd_library(args):
+    from .director import gates, library
+    mine = library.load(args.library)
+    if args.show:
+        piece = next((p for p in mine + library.examples() if p['name'] == args.show), None)
+        if piece is None:
+            sys.exit('No piece called %s' % args.show)
+        import json
+        spec = {k: v for k, v in piece.items() if k != 'meta'}
+        print(json.dumps(spec, indent=2))
+        print(gates.judge(spec).text())
+        return
+    for title, pieces in (('Invented (%s)' % (args.library or library.default_dir()), mine),
+                          ('Shipped examples (already built into the generator)', library.examples())):
+        print(title)
+        for p in pieces:
+            meta = p.get('meta', {})
+            print('  %-7s %-24s %+d  %s' % (p['kind'], p['name'], meta.get('rating', 0), p['idea'][:90]))
+        if not pieces:
+            print('  (none)')
+
+
+def cmd_rate(args):
+    from .director import library
+    try:
+        meta = library.rate(args.name, 1 if args.verdict == 'up' else -1, args.library)
+    except (OSError, ValueError):
+        sys.exit('No invented piece called %s' % args.name)
+    print('%s is now rated %+d%s' % (args.name, meta['rating'], ' and retired' if meta.get('retired') else ''))
 
 
 def cmd_inspect(args):
@@ -103,6 +169,12 @@ def cmd_clean(args):
         print('No generated campaigns in %s' % folder)
 
 
+def _model_args(p):
+    p.add_argument('--url', help='the local model server (default: $BROGEN_LLM_URL or http://127.0.0.1:8080)')
+    p.add_argument('--model', help='model name to ask for (default: the one the server has loaded)')
+    p.add_argument('--effort', choices=('low', 'medium', 'high'), help='how hard the model should think')
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog='brogen', description='Procedural campaign generator for Broforce.')
     p.add_argument('--version', action='version', version='brogen ' + __version__)
@@ -125,7 +197,33 @@ def build_parser():
                    help='bfg = published form (default); bfc = unpublished form, which the in-game editor can open')
     g.add_argument('--preview', metavar='DIR', help='also write a PNG map of every level into DIR')
     g.add_argument('--scale', type=int, default=8, help='preview pixels per block (default 8)')
+    g.add_argument('--library', nargs='?', const='', metavar='DIR',
+                   help='also use the pieces the director invented (default folder: library/)')
+    g.add_argument('--director', nargs='?', const='', metavar='BRIEF',
+                   help='let the local model plan the campaign (themes, shapes, featured pieces); '
+                        'optionally say what you want, e.g. --director "a long way down into hell"')
+    _model_args(g)
     g.set_defaults(func=cmd_generate)
+
+    v = sub.add_parser('invent', help='have the local model invent new traps and room layouts for the library')
+    v.add_argument('kind', nargs='?', choices=('trap', 'layout', 'any'), default='any')
+    v.add_argument('-n', '--count', type=int, default=1, help='how many to invent (default 1)')
+    v.add_argument('--brief', help='what you would like, in your own words')
+    v.add_argument('--rounds', type=int, default=4, help='tries the model gets at fixing a refused piece (default 4)')
+    v.add_argument('--library', metavar='DIR', help='where invented pieces are kept (default: library/)')
+    _model_args(v)
+    v.set_defaults(func=cmd_invent)
+
+    lib = sub.add_parser('library', help='list the pieces in the library')
+    lib.add_argument('--show', metavar='NAME', help='print one piece, a picture of it in a test room, and its gate report')
+    lib.add_argument('--library', metavar='DIR')
+    lib.set_defaults(func=cmd_library)
+
+    r = sub.add_parser('rate', help='rate an invented piece after playing: up = more of it, down = less (three downs retire it)')
+    r.add_argument('name')
+    r.add_argument('verdict', choices=('up', 'down'))
+    r.add_argument('--library', metavar='DIR')
+    r.set_defaults(func=cmd_rate)
 
     i = sub.add_parser('inspect', help='summarize a campaign file (.bfg or .bfc)')
     i.add_argument('file')
