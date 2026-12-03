@@ -137,10 +137,11 @@ python -m brogen rate NAME up                # after playing: up = more of it, d
 `gpt-oss-20b` (MXFP4, about 12 GB, fits a 16 GB card) under llama.cpp:
 
 ```
-llama-server -m gpt-oss-20b-MXFP4.gguf --alias gpt-oss-20b -c 16384 --port 8080
+llama-server -m gpt-oss-20b-MXFP4.gguf --alias gpt-oss-20b -c 16384
 ```
 
-Point the tool at another address with `--url` or `BROGEN_LLM_URL`, and name a model with `--model`
+The tool looks for it at `http://127.0.0.1:9931`, llama-server's default port. Point it at another
+address with `--url` or `BROGEN_LLM_URL`, and name a model with `--model`
 or `BROGEN_LLM_MODEL` (default: whatever the server has loaded). The server must have a model
 loaded; one started with no model lists none and every request fails.
 

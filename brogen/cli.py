@@ -170,7 +170,7 @@ def cmd_clean(args):
 
 
 def _model_args(p):
-    p.add_argument('--url', help='the local model server (default: $BROGEN_LLM_URL or http://127.0.0.1:8080)')
+    p.add_argument('--url', help='the local model server (default: $BROGEN_LLM_URL or http://127.0.0.1:9931)')
     p.add_argument('--model', help='model name to ask for (default: the one the server has loaded)')
     p.add_argument('--effort', choices=('low', 'medium', 'high'), help='how hard the model should think')
 

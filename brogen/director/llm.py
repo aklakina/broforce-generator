@@ -3,7 +3,7 @@
 Works with llama.cpp's ``llama-server``, LM Studio and Ollama. Nothing leaves the machine unless
 the URL points somewhere else. Standard library only.
 
-  BROGEN_LLM_URL    base URL of the server (default http://127.0.0.1:8080)
+  BROGEN_LLM_URL    base URL of the server (default http://127.0.0.1:9931)
   BROGEN_LLM_MODEL  model name to ask for (default: the first one the server lists, preferring
                     one with "gpt-oss" in its name)
 """
@@ -12,7 +12,7 @@ import os
 import urllib.error
 import urllib.request
 
-DEFAULT_URL = 'http://127.0.0.1:8080'
+DEFAULT_URL = 'http://127.0.0.1:9931'
 PREFERRED = 'gpt-oss'
 
 
